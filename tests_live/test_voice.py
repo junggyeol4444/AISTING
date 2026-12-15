@@ -63,6 +63,21 @@ class VoiceTests(unittest.TestCase):
         audio, rate = decode_wav(tiny_wav())
         self.assertEqual((audio.shape, rate), ((1600, 1), 16000))
 
+    def test_resample_keeps_length_ratio(self):
+        import numpy as np
+        from aisting_live.voice.player import resample
+        a = np.zeros((32000, 1), dtype=np.float32)
+        self.assertEqual(resample(a, 32000, 48000).shape, (48000, 1))
+
+    def test_youtube_not_live_waits_long(self):
+        from aisting_live.sources.youtube import YouTubeSource
+        from aisting_live.sources.base import NotLiveYet
+        src = YouTubeSource("key", channel_id="UCx", on_message=lambda m: None)
+        src._get = lambda path, **kw: {"items": []}
+        with self.assertRaises(NotLiveYet) as cm:
+            src._find_live_chat_id()
+        self.assertGreaterEqual(cm.exception.retry_seconds, 120)
+
     def test_ai_error_does_not_crash(self):
         sp = Speaker(FakeTTS(), FakePlayer())
 

@@ -59,6 +59,17 @@ class BrainTests(unittest.TestCase):
     def test_ollama(self):
         path, body, _ = self._check(BrainConfig(provider="ollama", ollama_url=self.url))
         self.assertEqual(body["messages"][0]["role"], "system")
+        self.assertEqual(body["options"]["num_ctx"], 8192)
+
+    def test_history_trimmed_by_chars(self):
+        b = Brain(BrainConfig(history_max_chars=100), PersonaConfig())
+        for i in range(10):
+            b._remember("가" * 30, "나" * 30)
+        msgs = b._messages("지금")
+        from aisting_live.brain import EXAMPLE_TURNS
+        hist = msgs[len(EXAMPLE_TURNS) * 2:-1]
+        self.assertLessEqual(sum(len(m["content"]) for m in hist), 100)
+        self.assertEqual(msgs[-1]["content"], "지금")
 
     def test_openai(self):
         _, _, headers = self._check(BrainConfig(provider="openai", openai_base_url=self.url + "/v1",
@@ -87,6 +98,9 @@ class BrainTests(unittest.TestCase):
         self.assertTrue(is_narration("채팅 창 보면 여기서 노는 사람들 많네요"))
         self.assertTrue(is_narration("좋은 질문이네요!"))
         self.assertFalse(is_narration("오후 3시쯤까지 할 것 같아요"))
+        self.assertTrue(is_narration("네 마지막 인사합니다~"))
+        self.assertTrue(is_narration("아까 말씀드렸던 것처럼, 이제 끝내야겠어요."))
+        self.assertFalse(is_narration("자 오늘은 여기까지 할게요~"))
 
     def test_foreign_script(self):
         from aisting_live.brain import has_foreign_script

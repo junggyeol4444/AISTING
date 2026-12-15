@@ -19,9 +19,11 @@ from ..config import VoiceConfig
 
 _PS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0]))
+$want = ''
+if ($args[0] -ne '-') { $want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0])) }
 if ($want) { $s.SelectVoice($want) }
 else {
   $ko = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'ko-KR' } | Select-Object -First 1
@@ -66,7 +68,7 @@ class WindowsTTS(TTS):
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self._proc = subprocess.Popen(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-             _b64(voice), str(int(rate))],
+             _b64(voice) if voice else "-", str(int(rate))],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", creationflags=flags)
         first = self._proc.stdout.readline().strip()

@@ -47,6 +47,7 @@ class BrainConfig:
     provider: str = "ollama"          # ollama / openai / anthropic
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b"
+    ollama_num_ctx: int = 8192        # 문맥 길이(짧으면 캐릭터 설정이 잘려 나감)
     openai_base_url: str = "https://api.openai.com/v1"   # OpenAI 호환 서버면 주소만 바꾸면 됨
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
@@ -56,6 +57,7 @@ class BrainConfig:
     max_reply_chars: int = 120
     temperature: float = 0.9
     history_turns: int = 16
+    history_max_chars: int = 4000     # 최근 대화 기록 최대 글자 수
 
 
 @dataclass

@@ -46,6 +46,16 @@ def decode_wav(data: bytes) -> tuple[np.ndarray, int]:
     return audio.reshape(-1, ch), rate
 
 
+def resample(audio: np.ndarray, rate: int, new_rate: int) -> np.ndarray:
+    if rate == new_rate or len(audio) == 0:
+        return audio
+    n = int(round(len(audio) * new_rate / rate))
+    x_old = np.linspace(0, 1, len(audio), endpoint=False)
+    x_new = np.linspace(0, 1, n, endpoint=False)
+    return np.stack([np.interp(x_new, x_old, audio[:, c]) for c in range(audio.shape[1])],
+                    axis=1).astype(np.float32)
+
+
 class Player:
     def __init__(self, device: str = "", volume: float = 1.0):
         self.device = _find_device(device)
@@ -59,6 +69,18 @@ class Player:
         import sounddevice as sd
         audio, rate = decode_wav(wav_bytes)
         audio = np.clip(audio * self.volume, -1, 1).astype(np.float32)
+        try:
+            self._play(audio, rate)
+        except sd.PortAudioError:
+            # 장치가 이 샘플레이트를 지원하지 않음 → 장치 기본 샘플레이트로 바꿔서 다시
+            dev = sd.query_devices(self.device, "output")
+            new_rate = int(dev["default_samplerate"])
+            if new_rate == rate:
+                raise
+            self._play(resample(audio, rate, new_rate), new_rate)
+
+    def _play(self, audio: np.ndarray, rate: int) -> None:
+        import sounddevice as sd
         self._stop.clear()
         done = threading.Event()
         pos = 0

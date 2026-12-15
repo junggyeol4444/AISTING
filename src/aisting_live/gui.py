@@ -28,11 +28,12 @@ LABELS = {
         "stale_seconds": "많을 때 넘길 오래된 채팅(초)", "banned_words": "무시할 단어(쉼표)"}),
     "brain": ("AI 두뇌", {
         "provider": "AI 종류(ollama/openai/anthropic)", "ollama_url": "Ollama 주소",
-        "ollama_model": "Ollama 모델", "openai_base_url": "OpenAI 호환 주소",
+        "ollama_model": "Ollama 모델", "ollama_num_ctx": "Ollama 문맥 길이", "openai_base_url": "OpenAI 호환 주소",
         "openai_api_key": "OpenAI API 키", "openai_model": "OpenAI 모델",
         "anthropic_api_key": "Claude API 키", "anthropic_model": "Claude 모델",
         "anthropic_base_url": "Claude 주소", "max_reply_chars": "한 번에 말할 최대 글자",
-        "temperature": "창의성(0~1.5)", "history_turns": "기억할 최근 대화 수"}),
+        "temperature": "창의성(0~1.5)", "history_turns": "기억할 최근 대화 수",
+        "history_max_chars": "최근 대화 기록 최대 글자 수"}),
     "voice": ("목소리", {
         "engine": "목소리 종류(windows/gptsovits/none)", "windows_voice": "Windows 음성 이름(비우면 한국어)",
         "windows_rate": "Windows 말 빠르기(-10~10)", "gptsovits_url": "GPT-SoVITS 서버 주소",

@@ -29,6 +29,10 @@ def http_json(url: str, *, data: bytes | None = None, headers: dict | None = Non
 class NotLiveYet(RuntimeError):
     """방송이 아직 켜지지 않아 채팅방이 없음(조금 뒤 다시 시도)."""
 
+    def __init__(self, text: str, retry_seconds: float = 15.0):
+        super().__init__(text)
+        self.retry_seconds = retry_seconds
+
 
 class ChatSource(threading.Thread):
     platform = "base"
@@ -69,7 +73,7 @@ class ChatSource(threading.Thread):
                 delay = 3.0
             except NotLiveYet as e:
                 self.status(f"방송 대기 중 ({e})")
-                delay = 15.0
+                delay = e.retry_seconds
             except Exception as e:  # 네트워크 오류 등: 잠시 뒤 재접속
                 if self.stopped:
                     break

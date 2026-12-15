@@ -78,7 +78,9 @@ EXAMPLE_TURNS = [
 
 # 사람 스트리머는 채팅창 상황을 해설하지 않는다. 작은 모델이 규칙을 어겨도 방송에 안 나가게 거른다.
 NARRATION = re.compile(r"(채팅\s*창|채팅창|채팅이\s*(많|없|올라|조용)|다들\s*웃|웃고\s*계시|채팅\s*(감사|고마)|"
-                       r"좋은\s*질문|댓글\s*달아|나머지\s*채팅|답변\s*(하도록|드리|해\s*드))")
+                       r"좋은\s*질문|댓글\s*달아|나머지\s*채팅|답변\s*(하도록|드리|해\s*드)|"
+                       r"마지막\s*인사\s*(합니다|드립니다|를\s*드|할게)|운영자|지시\s*(받|대로)|오프닝\s*인사|"
+                       r"아까\s*말씀\s*드렸|시청자\s*여러분\s*안녕하십니까)")
 
 
 FOREIGN_SCRIPT = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
@@ -223,6 +225,9 @@ class Brain:
     def _messages(self, situation: str) -> list[dict]:
         with self._lock:
             hist = self.history[-self.cfg.history_turns * 2:]
+        # 글자 수가 넘치면 오래된 주고받기부터 버린다(질문-답 한 쌍씩)
+        while len(hist) > 2 and sum(len(m["content"]) for m in hist) > self.cfg.history_max_chars:
+            hist = hist[2:]
         shots = []
         for u, a in EXAMPLE_TURNS:
             shots += [{"role": "user", "content": u}, {"role": "assistant", "content": a}]
@@ -256,7 +261,8 @@ class Brain:
     def _ollama(self, messages, system, cancel, max_tokens):
         body = {"model": self.cfg.ollama_model, "stream": True,
                 "messages": [{"role": "system", "content": system}] + messages,
-                "options": {"temperature": self.cfg.temperature, "num_predict": max_tokens},
+                "options": {"temperature": self.cfg.temperature, "num_predict": max_tokens,
+                            "num_ctx": self.cfg.ollama_num_ctx},
                 "keep_alive": "30m"}
         with self._post(self.cfg.ollama_url.rstrip("/") + "/api/chat", body, {}) as r:
             for line in r:

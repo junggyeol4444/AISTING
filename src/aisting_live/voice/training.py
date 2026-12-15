@@ -58,13 +58,15 @@ def dataset_dir(data_dir: str | Path, name: str = "my_voice") -> Path:
     return d
 
 
-def record_line(path: Path, seconds: float, samplerate: int = 32000, device=None) -> float:
+def record_line(path: Path, seconds: float, samplerate: int | None = None, device=None) -> float:
     """마이크로 seconds초 녹음해 wav 저장. 앞뒤 무음은 잘라낸다. 녹음 길이(초)를 돌려준다."""
     import sounddevice as sd
+    if samplerate is None:   # 마이크가 지원하는 기본 샘플레이트로 (GPT-SoVITS가 알아서 변환)
+        samplerate = int(sd.query_devices(device, "input")["default_samplerate"])
     audio = sd.rec(int(seconds * samplerate), samplerate=samplerate, channels=1,
                    dtype="float32", device=device)
     sd.wait()
-    audio = trim_silence(audio[:, 0])
+    audio = trim_silence(audio[:, 0], pad=int(samplerate * 0.1))
     save_wav(path, audio, samplerate)
     return len(audio) / samplerate
 

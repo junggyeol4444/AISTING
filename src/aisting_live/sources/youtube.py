@@ -60,14 +60,15 @@ class YouTubeSource(ChatSource):
                               eventType="live", type="video", maxResults=1)
             items = found.get("items") or []
             if not items:
-                raise NotLiveYet("유튜브 라이브 없음")
+                # 검색 한 번에 할당량 100 → 자주 하면 하루 할당량이 금방 바닥남. 2분마다만.
+                raise NotLiveYet("유튜브 라이브 없음", retry_seconds=120)
             video_id = items[0]["id"]["videoId"]
         info = self._get("videos", part="liveStreamingDetails", id=video_id)
         items = info.get("items") or []
         chat_id = ((items[0].get("liveStreamingDetails") or {}).get("activeLiveChatId")
                    if items else None)
         if not chat_id:
-            raise NotLiveYet("유튜브 라이브 채팅 없음")
+            raise NotLiveYet("유튜브 라이브 채팅 없음", retry_seconds=60)
         return chat_id
 
     def connect_and_read(self) -> None:
