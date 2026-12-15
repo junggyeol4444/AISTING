@@ -1,0 +1,106 @@
+import json
+import random
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from aisting_live.config import AppConfig, ScheduleConfig
+from aisting_live.engine import Engine
+from aisting_live.scheduler import next_start, plan_end
+
+PROMPTS = []
+
+
+class FakeOllama(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        last = body["messages"][-1]["content"]
+        PROMPTS.append(last)
+        if "지금 반응할 채팅" in last:
+            nick = last.split("\n")[1].split(":")[0].split("] ")[-1]
+            reply = f"{nick}님 반가워요. 좋은 질문이네요!"
+        elif "오프닝" in last:
+            reply = "안녕하세요 여러분! 오늘도 시작합니다."
+        elif "끝낼 시간" in last:
+            reply = "오늘 고마웠어요. 다음에 봐요!"
+        else:
+            reply = "음, 그건 그렇고요."
+        self.send_response(200)
+        self.end_headers()
+        for ch in reply:
+            self.wfile.write((json.dumps({"message": {"content": ch}}) + "\n").encode())
+        self.wfile.write(b'{"done": true}\n')
+
+
+class EngineTests(unittest.TestCase):
+    def test_full_broadcast_with_test_chats(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), FakeOllama)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        cfg = AppConfig()
+        cfg.brain.ollama_url = f"http://127.0.0.1:{server.server_address[1]}"
+        cfg.voice.engine = "none"
+        cfg.schedule.min_minutes = 0
+        cfg.schedule.max_minutes = 600
+        cfg.schedule.idle_talk_seconds = 999
+        cfg.data_dir = tempfile.mkdtemp()
+        events = []
+        eng = Engine(cfg, on_event=lambda k, t: events.append((k, t)))
+        th = threading.Thread(target=eng.run_broadcast, kwargs={"use_obs": False}, daemon=True)
+        th.start()
+        deadline = time.time() + 10
+        while eng.state != "방송중" and time.time() < deadline:
+            time.sleep(0.05)
+        eng.inject_chat("철수", "오늘 뭐 해요?")
+        eng.inject_chat("영희", "형 힘내", donation=1000)
+        time.sleep(0.2)
+        deadline = time.time() + 30
+        while eng.stats["answered"] < 2 and time.time() < deadline:
+            time.sleep(0.1)
+        eng.end_broadcast()
+        th.join(30)
+        server.shutdown()
+        said = [t for k, t in events if k == "say"]
+        self.assertTrue(any("시작합니다" in s for s in said), said)
+        self.assertTrue(any("영희님" in s for s in said), said)
+        self.assertTrue(any("철수님" in s for s in said), said)
+        self.assertTrue(any("다음에 봐요" in s for s in said), said)
+        self.assertEqual(eng.state, "종료")
+        self.assertTrue((Path(cfg.data_dir) / "memory.json").exists())
+        # 후원이 일반 채팅보다 먼저 읽혀야 함 (둘 다 대기 중이었을 때)
+        donation_prompt = next(i for i, p in enumerate(PROMPTS) if "후원" in p and "영희" in p)
+        normal_prompt = next(i for i, p in enumerate(PROMPTS) if "철수" in p and "지금 반응할" in p)
+        self.assertLess(min(donation_prompt, normal_prompt), 3)
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_next_start_inside_window(self):
+        cfg = ScheduleConfig(days=[0], start_from="19:00", start_to="21:00")
+        now = datetime(2026, 12, 15, 12, 0)   # 화요일
+        s = next_start(cfg, now, random.Random(1))
+        self.assertEqual(s.weekday(), 0)
+        self.assertTrue(19 <= s.hour < 21)
+        self.assertGreater(s, now)
+
+    def test_end_plan(self):
+        cfg = ScheduleConfig(min_minutes=60, max_minutes=120, end_random_minutes=0,
+                             end_on_quiet_minutes=10, hard_end_time="")
+        start = datetime(2026, 1, 1, 20, 0)
+        p = plan_end(cfg, start, random.Random(2))
+        self.assertEqual(p.should_end(start + timedelta(minutes=30), start), "")
+        self.assertEqual(p.should_end(start + timedelta(minutes=70), start), "채팅이 오래 없음")
+        self.assertEqual(p.should_end(start + timedelta(minutes=121), start + timedelta(minutes=120)),
+                         "예정 방송 시간")
+
+
+if __name__ == "__main__":
+    unittest.main()
