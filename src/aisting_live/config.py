@@ -51,7 +51,8 @@ class BrainConfig:
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-haiku-4-5"
+    anthropic_model: str = "claude-haiku-5-5"
+    anthropic_base_url: str = "https://api.anthropic.com"
     max_reply_chars: int = 120
     temperature: float = 0.9
     history_turns: int = 16

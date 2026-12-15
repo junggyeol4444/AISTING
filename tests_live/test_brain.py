@@ -1,0 +1,80 @@
+import json
+import sys
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from aisting_live.brain import Brain, clean_line, split_sentences
+from aisting_live.config import BrainConfig, PersonaConfig
+
+PIECES = ["안녕", "하세요! 오늘", "도 방송 왔", "어요. 반가워", "요~ ㅋㅋ"]
+SEEN = []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        SEEN.append((self.path, body, {k.lower(): v for k, v in self.headers.items()}))
+        self.send_response(200)
+        self.end_headers()
+        if self.path == "/api/chat":
+            for p in PIECES:
+                self.wfile.write((json.dumps({"message": {"content": p}, "done": False}) + "\n").encode())
+            self.wfile.write(b'{"done": true}\n')
+        elif self.path.endswith("/chat/completions"):
+            for p in PIECES:
+                self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": p}}]}) + "\n\n").encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+        elif self.path == "/v1/messages":
+            for p in PIECES:
+                self.wfile.write(("data: " + json.dumps({"type": "content_block_delta",
+                                                         "delta": {"type": "text_delta", "text": p}}) + "\n\n").encode())
+            self.wfile.write(b'data: {"type": "message_stop"}\n\n')
+
+
+class BrainTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def _check(self, cfg):
+        brain = Brain(cfg, PersonaConfig(name="테스트"))
+        out = list(brain.speak("시청자 철수: 안녕"))
+        self.assertEqual(out, ["안녕하세요!", "오늘도 방송 왔어요.", "반가워요~ ㅋㅋ"])
+        self.assertEqual(len(brain.history), 2)
+        return SEEN[-1]
+
+    def test_ollama(self):
+        path, body, _ = self._check(BrainConfig(provider="ollama", ollama_url=self.url))
+        self.assertEqual(body["messages"][0]["role"], "system")
+
+    def test_openai(self):
+        _, _, headers = self._check(BrainConfig(provider="openai", openai_base_url=self.url + "/v1",
+                                                openai_api_key="k"))
+        self.assertEqual(headers["authorization"], "Bearer k")
+
+    def test_anthropic(self):
+        _, body, headers = self._check(BrainConfig(provider="anthropic", anthropic_base_url=self.url,
+                                                   anthropic_api_key="k"))
+        self.assertIn("테스트", body["system"])
+        self.assertEqual(headers["x-api-key"], "k")
+
+    def test_split_and_clean(self):
+        self.assertEqual(list(split_sentences(iter(["응. 그래서 ", "말이야 진짜?"]))), ["응. 그래서 말이야 진짜?"])
+        self.assertEqual(clean_line("*웃음* 아 진짜 😂 웃기네"), "아 진짜 웃기네")
+
+
+if __name__ == "__main__":
+    unittest.main()
