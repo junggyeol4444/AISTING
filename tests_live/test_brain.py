@@ -71,6 +71,23 @@ class BrainTests(unittest.TestCase):
         self.assertIn("테스트", body["system"])
         self.assertEqual(headers["x-api-key"], "k")
 
+    def test_echo_filter(self):
+        from aisting_live.brain import is_echo
+        self.assertTrue(is_echo("몇 시까지 방송해요?", ["몇시까지 방송해요?"]))
+        self.assertTrue(is_echo("ㅎㅇ 하이요 오늘 뭐함?", ["ㅎㅇ", "하이요", "오늘 뭐함?"]))
+        self.assertFalse(is_echo("오늘은 열한 시쯤까지 할 것 같아요.", ["몇시까지 방송해요?"]))
+        self.assertFalse(is_echo("ㅋㅋ", ["ㅋㅋㅋ"]))
+
+    def test_repeat_and_narration(self):
+        from aisting_live.brain import _norm, is_narration
+        b = Brain(BrainConfig(), PersonaConfig())
+        b.recent_said = [_norm("어서 오세요~"), _norm("오늘은 수다 방송 시작했어요!")]
+        self.assertFalse(b._is_repeat("오 철수님 영희님 어서오세요~"))
+        self.assertTrue(b._is_repeat("오늘은 수다 방송 시작했어요~"))
+        self.assertTrue(is_narration("채팅 창 보면 여기서 노는 사람들 많네요"))
+        self.assertTrue(is_narration("좋은 질문이네요!"))
+        self.assertFalse(is_narration("오후 3시쯤까지 할 것 같아요"))
+
     def test_split_and_clean(self):
         self.assertEqual(list(split_sentences(iter(["응. 그래서 ", "말이야 진짜?"]))), ["응. 그래서 말이야 진짜?"])
         self.assertEqual(clean_line("*웃음* 아 진짜 😂 웃기네"), "아 진짜 웃기네")

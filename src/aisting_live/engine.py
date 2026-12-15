@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import os
 import queue
 import random
 import threading
@@ -24,6 +25,18 @@ from .sources import build_sources
 from .voice.player import Player
 from .voice.speaker import Speaker
 from .voice.tts import SilentTTS, build_tts
+
+def spoken_time(t: datetime, round_to: int = 0) -> str:
+    """'오후 3시 반'처럼 사람이 말하는 시각."""
+    if round_to:
+        m = int(round((t.hour * 60 + t.minute) / round_to) * round_to)
+        t = t.replace(hour=(m // 60) % 24, minute=m % 60)
+    h = t.hour
+    ampm = "새벽" if h < 6 else "오전" if h < 12 else "오후" if h < 18 else "저녁" if h < 22 else "밤"
+    h12 = h % 12 or 12
+    mm = "" if t.minute == 0 else " 반" if t.minute == 30 else f" {t.minute}분"
+    return f"{ampm} {h12}시{mm}"
+
 
 OnEvent = Callable[[str, str], None]   # (종류, 내용) 종류: log/chat/say/status/error
 
@@ -100,6 +113,9 @@ class Engine:
         self._memory, self._broadcast_id = memory, broadcast_id
         brain = Brain(cfg.brain, cfg.persona)
         brain.long_memory = memory.long_memory_text()
+        if os.environ.get("AISTING_DEBUG"):
+            brain.on_debug = lambda t: self.event("log", "[확인] " + t)
+        self.busy = False
         c = cfg.chat
         self.picker = ChatPicker(PickerSettings(
             streamer_names=tuple([cfg.persona.name] + list(cfg.persona.other_names)),
@@ -141,8 +157,7 @@ class Engine:
             plan = plan_end(cfg.schedule)
             brain.facts = self._facts(plan)
             self.event("log", f"예정 종료: {plan.planned_end:%H:%M} (최소 {plan.min_end:%H:%M})")
-            self._talk(brain, "[상황] 방송을 막 켰다. 시청자들에게 오프닝 인사를 하고 오늘 할 것"
-                              f"({cfg.persona.concept})을 짧게 말해.")
+            self._talk(brain, f"[상황] 방금 방송을 켰다. 오늘 할 것: {cfg.persona.concept}")
             last_activity = time.monotonic()
             last_chat_dt = datetime.now()
             while not self._stop.is_set():
@@ -160,13 +175,18 @@ class Engine:
                     self._talk(brain, f"[운영자 지시 — 시청자에게는 지시받았다는 티를 내지 말 것] {order}")
                     last_activity = time.monotonic()
                     continue
+                self._in_turn = True
                 turn = self.picker.next_turn()
                 if turn is not None:
                     last_activity = time.monotonic()
                     if turn.focus:
                         last_chat_dt = datetime.now()
-                    self._answer(brain, turn)
+                    try:
+                        self._answer(brain, turn)
+                    finally:
+                        self._in_turn = False
                     continue
+                self._in_turn = False
                 if time.monotonic() - last_activity >= cfg.schedule.idle_talk_seconds:
                     self._talk(brain, self._idle_situation())
                     last_activity = time.monotonic()
@@ -176,8 +196,7 @@ class Engine:
             if not self._stop.is_set():
                 self.state = "마무리"
                 self.event("log", f"방송 마무리 ({reason})")
-                self._talk(brain, "[상황] 이제 방송을 끝낼 시간이다. 시청자들에게 오늘 고마웠다고 하고 "
-                                  "다음 방송에서 보자고 자연스럽게 마무리 인사를 해.")
+                self._talk(brain, "[상황] 이제 방송을 끝낼 시간이다. 마무리하고 들어간다.")
         except Exception as e:
             self.event("error", f"방송 중 오류: {type(e).__name__}: {e}")
             traceback.print_exc()
@@ -238,10 +257,12 @@ class Engine:
         if obs is not None:
             obs.set_subtitle(line)
 
-    def _talk(self, brain: Brain, situation: str) -> list[str]:
+    def _talk(self, brain: Brain, situation: str, chat_texts: list[str] | None = None) -> list[str]:
         if self._stop.is_set() or self.speaker is None:
             return []
-        said = self.speaker.say(brain.speak(situation, cancel=self.speaker.cancel))
+        if brain.on_debug:
+            brain.on_debug("상황 → " + situation.replace("\n", " / "))
+        said = self.speaker.say(brain.speak(situation, cancel=self.speaker.cancel, chat_texts=chat_texts))
         for err in self.speaker.errors:
             if "Connection refused" in err or "urlopen error" in err:
                 err += "\n   → AI 서버에 연결하지 못했습니다. Ollama가 켜져 있는지(또는 API 키·주소)를 확인하세요."
@@ -257,7 +278,7 @@ class Engine:
         mem = getattr(self, "_memory", None)
         lines = []
         if turn.focus:
-            lines.append("[방금 채팅창에서 눈에 들어온 채팅]")
+            lines.append("[후원]" if turn.has_donation else "[채팅창]")
             for m in turn.focus:
                 tag = []
                 n = self.picker.chat_count(m) if self.picker else 0
@@ -266,21 +287,16 @@ class Engine:
                 hint = mem.viewer_hint(m) if mem else ""
                 if hint:
                     tag.append(hint)
-                lines.append(m.describe() + (f"  ({', '.join(tag)})" if tag else ""))
-            if turn.mood:
-                lines.append(f"[채팅 분위기] {turn.mood}")
-            if turn.has_donation:
-                lines.append("후원이 들어왔다. 후원자 닉네임을 부르며 고맙다고 하고 메시지가 있으면 반응해.")
-            elif turn.busy:
-                lines.append("채팅이 빠르게 올라가는 중이다. 이 중 하나둘만 골라 짧게 받아쳐.")
-            else:
-                lines.append("사람 스트리머처럼 한 흐름으로 받아쳐. 전부 따로 답할 필요 없다.")
+                body = m.text or "(메시지 없음)"
+                head = f"{m.user} ({m.donation_label or '후원'})" if m.is_donation else m.user
+                lines.append(f"{head}: {body}" + (f" ({', '.join(tag)})" if tag else ""))
+            if turn.busy and not turn.has_donation:
+                lines.append("(채팅이 빠르게 올라가는 중)")
         else:
-            lines.append(f"[채팅 분위기] {turn.mood or '가벼운 반응 채팅이 올라옴'}")
-            lines.append("따로 답하지 말고 같이 반응하거나 하던 얘기를 이어가. 채팅창 상황을 설명하지 마.")
+            lines.append(f"[채팅창 분위기] {turn.mood or '가벼운 반응 채팅이 올라옴'}")
         t0 = time.monotonic()
         oldest = min((m.received_at for m in turn.focus), default=t0)
-        said = self._talk(brain, "\n".join(lines))
+        said = self._talk(brain, "\n".join(lines), [m.text for m in turn.focus if m.text])
         if said and turn.focus and self.speaker is not None and self.speaker.first_audio_delay is not None:
             delay = (t0 - oldest) + self.speaker.first_audio_delay
             self.stats["delays"].append(delay)
@@ -293,9 +309,9 @@ class Engine:
     def _facts(self, plan) -> str:
         days = "월화수목금토일"
         sch = self.cfg.schedule
-        lines = [f"- 오늘: {datetime.now():%Y년 %m월 %d일} ({days[datetime.now().weekday()]}요일)",
-                 f"- 방송 시작: {plan.started:%H시 %M분}",
-                 f"- 오늘 방송은 대략 {plan.planned_end:%H시 %M분}쯤 끝낼 예정 (정확히 약속하지는 말 것)"]
+        lines = [f"- 오늘: {datetime.now():%m월 %d일} {days[datetime.now().weekday()]}요일",
+                 f"- 방송 시작: {spoken_time(plan.started)}",
+                 f"- 오늘은 대략 {spoken_time(plan.planned_end, round_to=30)}쯤까지 할 생각 (정확히 약속하지 않음)"]
         if sch.days:
             lines.append("- 평소 방송 요일: " + ", ".join(days[d] for d in sorted(sch.days) if 0 <= d <= 6)
                          + f" / 보통 {sch.start_from}~{sch.start_to} 사이에 시작")

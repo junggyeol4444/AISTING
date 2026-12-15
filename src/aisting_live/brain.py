@@ -40,7 +40,7 @@ def build_system_prompt(p: PersonaConfig, max_chars: int) -> str:
         "[채팅 읽는 법 — 사람 스트리머처럼]",
         "- 채팅창을 훑어보고 눈에 띄는 걸 받아친다. 받은 채팅을 전부 하나씩 답할 필요 없다. 별거 아닌 건 그냥 넘긴다.",
         "- 여러 채팅은 한 흐름으로 묶어서 말한다. 채팅마다 따로따로 답하지 않는다.",
-        "- 질문은 짧게 되읽고 답하는 게 자연스럽다. 예: '몇 시까지 하냐고요? 한 열한 시?'",
+        "- 채팅을 그대로 따라 읽기만 하지 않는다. 반드시 네 말로 대답하거나 반응한다.",
         "- 닉네임은 가끔만 부른다. 인사, 처음 온 사람, 후원, 단골일 때 정도. 매 채팅마다 'OO님'으로 시작하지 않는다.",
         "- 인사가 여러 개면 한 번에: '오 OO님 OO님 어서오세요~' 정도로 짧게.",
         "- '좋은 질문이네요', '채팅 감사합니다', '반가워요' 같은 판에 박힌 말을 반복하지 않는다.",
@@ -52,21 +52,51 @@ def build_system_prompt(p: PersonaConfig, max_chars: int) -> str:
         "- AI라는 티를 내지 않는다. '도와드릴게요' 같은 상담원 말투 금지.",
         f"- 다루지 않는 주제: {p.taboo}. 이런 채팅은 가볍게 넘긴다.",
         "- 악플은 무시하거나 가볍게 받아넘기고 싸우지 않는다.",
-        "",
-        "[예시]",
-        "채팅: 철수: ㅎㅇ / 영희: 하이요 / 민수: 오늘 뭐함?",
-        "좋음: 오 철수님 영희님 어서오세요~ 오늘이요? 일단 좀 떠들다가 게임 하나 할까 생각 중이에요.",
-        "나쁨: 철수님 반가워요! 영희님 반가워요! 민수님 좋은 질문이네요. 오늘은...",
-        "채팅: 민수: 목소리 왜케 쉼",
-        "좋음: 아 쉬었어요? 어제 좀 많이 떠들었나 봐요 ㅋㅋ",
-        "나쁨: 민수님, 걱정해주셔서 감사합니다! 제 목소리가 쉰 이유는 다음과 같습니다.",
-        "채팅: (웃음 반응이 많음)",
-        "좋음: 아 ㅋㅋㅋ 근데 진짜 그랬다니까요?",
-        "나쁨: 다들 웃고 계시네요!",
     ]
     if p.extra_rules:
         lines.append(p.extra_rules)
     return "\n".join(lines)
+
+
+# 작은 모델도 따라 하도록, 규칙 설명 대신 실제 주고받기 예시를 대화 앞에 깐다.
+EXAMPLE_TURNS = [
+    ("[채팅창]\n철수: ㅎㅇ (처음 채팅)\n영희: 하이요\n민수: 오늘 뭐함?",
+     "오 철수님 영희님 어서오세요~ 오늘이요? 일단 좀 떠들다가 게임 하나 할까 생각 중이에요."),
+    ("[채팅창]\n민수: 목소리 왜케 쉼",
+     "아 쉬었어요? 어제 좀 많이 떠들었나 봐요 ㅋㅋ"),
+    ("[후원] 영희 (후원 1000): 형 화이팅",
+     "영희님 후원 감사합니다! 화이팅 받았으니까 오늘 열심히 해볼게요."),
+    ("[채팅창 분위기] 웃음(ㅋㅋ) 반응이 많음",
+     "아 ㅋㅋㅋ 근데 진짜 그랬다니까요?"),
+    ("[채팅창]\n지나가던사람: 이 방송 뭐하는 방송임?",
+     "그냥 이런저런 얘기하면서 노는 방송이에요. 편하게 있다 가세요~"),
+]
+
+
+# 사람 스트리머는 채팅창 상황을 해설하지 않는다. 작은 모델이 규칙을 어겨도 방송에 안 나가게 거른다.
+NARRATION = re.compile(r"(채팅\s*창|채팅창|채팅이\s*(많|없|올라|조용)|다들\s*웃|웃고\s*계시|채팅\s*(감사|고마)|"
+                       r"좋은\s*질문|댓글\s*달아)")
+
+
+def is_narration(sentence: str) -> bool:
+    return bool(NARRATION.search(sentence))
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^0-9A-Za-z가-힣ㄱ-ㅎ]", "", t).lower()
+
+
+def is_echo(sentence: str, chats: list[str]) -> bool:
+    """채팅 문장을 거의 그대로 따라 읽은 문장인지."""
+    s = _norm(sentence)
+    if len(s) < 2 or re.fullmatch(r"[ㅋㅎㅠㅜ]+", s):
+        return False   # 같이 웃는 건 따라 읽기가 아니다
+    for c in chats:
+        n = _norm(c)
+        if n and (s == n or (len(s) <= len(n) + 2 and s in n) or (len(n) >= 4 and n in s and len(s) - len(n) <= 3)):
+            return True
+    joined = _norm("".join(chats))
+    return len(s) >= 4 and s in joined
 
 
 def split_sentences(stream: Iterator[str], min_chars: int = 6) -> Iterator[str]:
@@ -114,6 +144,8 @@ class Brain:
         self.history: list[dict] = []
         self.long_memory = ""      # 지난 방송 요약 등
         self.facts = ""            # 확실한 방송 정보(지금 시각, 종료 예정, 방송 요일 등)
+        self.recent_said: list[str] = []   # 최근에 한 말(같은 말 반복 거르기)
+        self.on_debug = None               # 확인 모드: AI 원래 답/걸러진 문장 기록
         self._lock = threading.Lock()
 
     def system_prompt(self) -> str:
@@ -125,24 +157,45 @@ class Brain:
         return s
 
     # ---- 공개 함수 ----
-    def speak(self, situation: str, cancel: threading.Event | None = None) -> Iterator[str]:
-        """상황 설명을 넣으면 말할 문장을 하나씩 돌려준다. 끝나면 대화 기록에 남긴다."""
+    def speak(self, situation: str, cancel: threading.Event | None = None,
+              chat_texts: list[str] | None = None) -> Iterator[str]:
+        """상황 설명을 넣으면 말할 문장을 하나씩 돌려준다. 끝나면 대화 기록에 남긴다.
+        chat_texts: 이번에 받아친 채팅 본문들(그대로 따라 읽은 문장은 거른다)."""
         messages = self._messages(situation)
         said: list[str] = []
         try:
-            for sent in split_sentences(self._stream(messages, cancel)):
-                sent = clean_line(sent)
-                if not sent:
+            for raw in split_sentences(self._stream(messages, cancel)):
+                sent = clean_line(raw)
+                why = ("빈 문장" if not sent else "채팅 따라읽기" if chat_texts and is_echo(sent, chat_texts)
+                       else "채팅창 해설/판에 박힌 말" if is_narration(sent)
+                       else "같은 말 반복" if self._is_repeat(sent) else "")
+                if why:
+                    if self.on_debug:
+                        self.on_debug(f"걸러냄({why}): {raw}")
                     continue
                 said.append(sent)
                 yield sent
                 if cancel is not None and cancel.is_set():
                     break
-                if sum(map(len, said)) >= self.cfg.max_reply_chars * 1.5:
+                if len(said) >= 3 or sum(map(len, said)) >= self.cfg.max_reply_chars * 1.5:
                     break
         finally:
             if said:
+                self.recent_said = (self.recent_said + [_norm(x) for x in said])[-60:]
                 self._remember(situation, " ".join(said))
+
+    def _is_repeat(self, sent: str) -> bool:
+        """최근에 거의 같은 문장을 했는지. 짧은 말이 긴 문장 안에 들어 있는 건 반복이 아니다."""
+        n = _norm(sent)
+        if len(n) < 6:
+            return False
+        for old in self.recent_said[-40:]:
+            if n == old:
+                return True
+            short, long_ = (n, old) if len(n) <= len(old) else (old, n)
+            if len(short) >= 8 and short in long_ and len(short) >= 0.75 * len(long_):
+                return True
+        return False
 
     def complete(self, prompt: str, system: str = "") -> str:
         """기록에 남기지 않는 단발 요청(방송 요약 등)."""
@@ -158,7 +211,10 @@ class Brain:
     def _messages(self, situation: str) -> list[dict]:
         with self._lock:
             hist = self.history[-self.cfg.history_turns * 2:]
-        return hist + [{"role": "user", "content": situation}]
+        shots = []
+        for u, a in EXAMPLE_TURNS:
+            shots += [{"role": "user", "content": u}, {"role": "assistant", "content": a}]
+        return shots + hist + [{"role": "user", "content": situation}]
 
     def _remember(self, situation: str, reply: str) -> None:
         with self._lock:
