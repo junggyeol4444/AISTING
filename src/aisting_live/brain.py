@@ -150,6 +150,12 @@ def clean_line(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().strip('"“”')
 
 
+class AIHTTPError(RuntimeError):
+    def __init__(self, code: int, detail: str):
+        super().__init__(f"HTTP Error {code}: {detail[:400]}")
+        self.code, self.detail = code, detail
+
+
 class Brain:
     def __init__(self, cfg: BrainConfig, persona: PersonaConfig):
         self.cfg = cfg
@@ -254,9 +260,17 @@ class Brain:
 
     @staticmethod
     def _post(url, body, headers, timeout=120):
+        from urllib.error import HTTPError
         h = {"Content-Type": "application/json"}
         h.update(headers)
-        return urlopen(Request(url, data=json.dumps(body).encode(), headers=h), timeout=timeout)
+        try:
+            return urlopen(Request(url, data=json.dumps(body).encode(), headers=h), timeout=timeout)
+        except HTTPError as e:   # 서버가 알려준 이유를 같이 보여준다
+            try:
+                detail = e.read(600).decode("utf-8", "replace")
+            except Exception:
+                detail = ""
+            raise AIHTTPError(e.code, detail) from None
 
     def _ollama(self, messages, system, cancel, max_tokens):
         body = {"model": self.cfg.ollama_model, "stream": True,
@@ -301,7 +315,16 @@ class Brain:
                 "temperature": self.cfg.temperature,
                 "messages": [{"role": "system", "content": system}] + messages}
         url = self.cfg.openai_base_url.rstrip("/") + "/chat/completions"
-        with self._post(url, body, {"Authorization": "Bearer " + self.cfg.openai_api_key}) as r:
+        auth = {"Authorization": "Bearer " + self.cfg.openai_api_key}
+        try:
+            resp = self._post(url, body, auth)
+        except AIHTTPError as e:
+            if e.code == 400 and "temperature" in e.detail:
+                body.pop("temperature")      # 이 값을 안 받는 모델이면 빼고 다시
+                resp = self._post(url, body, auth)
+            else:
+                raise
+        with resp as r:
             for data in self._sse(r, cancel):
                 for choice in data.get("choices") or []:
                     piece = (choice.get("delta") or {}).get("content")

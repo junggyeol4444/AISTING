@@ -206,7 +206,9 @@ class App(tk.Tk):
         canvas.configure(yscrollcommand=sb.set)
         canvas.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(int(-e.delta / 120), "units"))
+        wheel = lambda e: canvas.yview_scroll(int(-e.delta / 120), "units")
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", wheel))   # 설정 화면 위에서만 스크롤
+        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
         bar = ttk.Frame(inner)
         bar.pack(fill="x", pady=(0, 6))
         for text, cmd in [("저장", self._save_settings), ("AI 연결 확인", self._check_ai),

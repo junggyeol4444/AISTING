@@ -21,12 +21,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         SEEN.append((self.path, body, {k.lower(): v for k, v in self.headers.items()}))
-        self.send_response(200)
-        self.end_headers()
+        if not (self.path.endswith("/chat/completions") and "temperature" in body and body["model"] == "no-temp"):
+            self.send_response(200)
+            self.end_headers()
         if self.path == "/api/chat":
             for p in PIECES:
                 self.wfile.write((json.dumps({"message": {"content": p}, "done": False}) + "\n").encode())
             self.wfile.write(b'{"done": true}\n')
+        elif self.path.endswith("/chat/completions") and "temperature" in body and body["model"] == "no-temp":
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(b'{"error": {"message": "Unsupported parameter: temperature"}}')
+            return
         elif self.path.endswith("/chat/completions"):
             for p in PIECES:
                 self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": p}}]}) + "\n\n").encode())
@@ -75,6 +81,11 @@ class BrainTests(unittest.TestCase):
         _, _, headers = self._check(BrainConfig(provider="openai", openai_base_url=self.url + "/v1",
                                                 openai_api_key="k"))
         self.assertEqual(headers["authorization"], "Bearer k")
+
+    def test_openai_model_without_temperature(self):
+        _, body, _ = self._check(BrainConfig(provider="openai", openai_base_url=self.url + "/v1",
+                                             openai_api_key="k", openai_model="no-temp"))
+        self.assertNotIn("temperature", body)
 
     def test_anthropic(self):
         _, body, headers = self._check(BrainConfig(provider="anthropic", anthropic_base_url=self.url,
