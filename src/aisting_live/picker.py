@@ -1,10 +1,14 @@
-"""사람 스트리머처럼 채팅을 고르는 선택기.
+"""사람 스트리머처럼 채팅을 읽는 선택기.
 
-- 채팅이 적을 때: 전부 읽는다(오래된 것부터). 같은 사람이 연달아 친 채팅은 한 번에.
-- 채팅이 많을 때: 지금 화면에 보이는 최근 채팅 중에서 고른다. 지나간 채팅은 넘긴다.
-- 후원 채팅은 절대 버리지 않고 먼저 읽는다.
-- 질문, 방송인 이름을 부른 채팅, 자주 오는 시청자 채팅을 먼저 집는다.
-- 같은 반응(ㅋㅋ 등)이 몰리면 하나하나 답하지 않고 분위기로만 넘긴다.
+사람이 채팅을 보는 방식을 그대로 따른다.
+- 말을 하다가 틈이 나면 채팅창을 한 번 '훑어본다'(glance).
+- 채팅이 적으면: 쌓인 채팅을 전부 보고, 한 흐름으로 받아친다(인사 여러 개는 한 번에).
+- 채팅이 많으면: 지금 화면에 보이는 것 중 눈에 띄는 2~3개만 집는다.
+  나머지는 '본 것'으로 치고 다시 돌아가 읽지 않는다.
+- 후원은 절대 버리지 않고 가장 먼저 읽는다.
+- 방금 답한 사람보다 아직 못 챙긴 사람을 먼저 본다.
+- 이름 부름, 질문, 처음 온 사람의 인사, 단골은 눈에 잘 띈다.
+- ㅋㅋ 같은 반응은 따로 답하지 않고 분위기로만 느낀다.
 - 금지어가 들어간 채팅(악플)은 무시한다.
 """
 from __future__ import annotations
@@ -18,28 +22,46 @@ from dataclasses import dataclass, field
 from .chat import ChatMessage
 
 _LAUGH = re.compile(r"^[ㅋㅎㄱㄲzZ~!?.\s]+$")
-_SHORT_REACTION = re.compile(r"^[ㅠㅜㄷㄷㅇㅇㄴㄴ?!~.\s]+$")
-_QUESTION_HINTS = ("?", "뭐", "왜", "어떻게", "언제", "어디", "누구", "몇", "할까", "해요", "했어",
-                   "하나요", "인가요", "나요", "가요", "니?", "냐")
+_SHORT_REACTION = re.compile(r"^[ㅠㅜㄷㅇㄴ?!~.\s]+$")
+_GREETING = re.compile(r"^(ㅎㅇ+|하이+|ㅂㅇ|하위|안녕|안뇽|ㅎㅇㅎㅇ|hi|hello|어서|왔|입장|등장)", re.I)
+_QUESTION_HINTS = ("?", "뭐", "왜", "어떻게", "언제", "어디", "누구", "몇", "할까", "하나요",
+                   "인가요", "나요", "가요", "냐", "니")
+
+
+def is_plain_reaction(text: str) -> bool:
+    t = text.strip()
+    return bool(_LAUGH.match(t) or _SHORT_REACTION.match(t)) and len(t) <= 20
+
+
+def is_greeting(text: str) -> bool:
+    return bool(_GREETING.match(text.strip())) and len(text.strip()) <= 15
 
 
 @dataclass
 class PickerSettings:
     streamer_names: tuple[str, ...] = ("아이스팅",)
-    busy_threshold: int = 6          # 대기 채팅이 이보다 많으면 '많을 때' 방식
+    busy_threshold: int = 6          # 쌓인 채팅이 이보다 많으면 '많을 때' 방식
     visible_window: int = 15         # 많을 때 화면에 보인다고 보는 최근 채팅 수
-    stale_seconds: float = 25.0      # 많을 때 이보다 오래된 일반 채팅은 넘김
-    max_buffer: int = 500            # 메모리 보호용 일반 채팅 최대 보관 수
+    stale_seconds: float = 25.0      # 많을 때 이보다 오래된 채팅은 이미 흘러간 것
+    max_pick: int = 3                # 한 번 훑을 때 집는 채팅 수(많을 때)
+    max_take_all: int = 6            # 적을 때 한 번에 보는 최대 수
+    recent_answer_seconds: float = 90.0  # 이 시간 안에 답한 사람은 뒤로
+    max_buffer: int = 500
     banned_words: tuple[str, ...] = ()
 
 
 @dataclass
 class Turn:
-    """AI가 이번에 반응할 내용."""
-    focus: list[ChatMessage]                 # 이번에 직접 반응할 채팅(같은 사람 것은 묶음)
-    visible: list[ChatMessage] = field(default_factory=list)  # 화면에 보이는 주변 채팅(분위기 참고용)
-    mood: str = ""                           # 예: "ㅋㅋ 반응이 많음"
-    skipped: int = 0                         # 이번에 넘긴 채팅 수
+    """채팅창을 한 번 훑어본 결과."""
+    focus: list[ChatMessage]                 # 이번에 받아칠 채팅들(여러 사람일 수 있음)
+    mood: str = ""                           # 예: "웃음(ㅋㅋ) 반응이 많음"
+    skipped: int = 0                         # 이번에 보고 넘긴 채팅 수
+    busy: bool = False                       # 채팅이 많은 상황인지
+    greetings: list[ChatMessage] = field(default_factory=list)  # focus 중 인사
+
+    @property
+    def has_donation(self) -> bool:
+        return any(m.is_donation for m in self.focus)
 
 
 class ChatPicker:
@@ -49,6 +71,7 @@ class ChatPicker:
         self._normal: deque[ChatMessage] = deque()
         self._donations: deque[ChatMessage] = deque()
         self._seen_users: Counter[str] = Counter()
+        self._last_answered: dict[str, float] = {}
         self.total_received = 0
         self.total_skipped = 0
 
@@ -59,7 +82,7 @@ class ChatPicker:
             self.total_received += 1
             self._seen_users[msg.key] += 1
             if msg.is_donation:
-                self._donations.append(msg)   # 후원은 금지어 검사 없이 보존(내용은 AI가 판단)
+                self._donations.append(msg)
                 return
             if not text or self._is_banned(text):
                 self.total_skipped += 1
@@ -73,104 +96,117 @@ class ChatPicker:
         with self._lock:
             return len(self._normal) + len(self._donations)
 
-    def regular_count(self, msg: ChatMessage) -> int:
+    def chat_count(self, msg: ChatMessage) -> int:
         with self._lock:
             return self._seen_users[msg.key]
 
-    # ---- 선택 ----
+    def mark_answered(self, msgs: list[ChatMessage], now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            for m in msgs:
+                self._last_answered[m.key] = now
+
+    # ---- 훑어보기 ----
     def next_turn(self, now: float | None = None) -> Turn | None:
         now = time.monotonic() if now is None else now
         with self._lock:
-            visible = list(self._normal)[-self.settings.visible_window:]
             if self._donations:
-                first = self._donations.popleft()
-                focus = [first]
-                # 같은 사람이 바로 이어서 보낸 후원도 같이 읽는다
-                while self._donations and self._donations[0].key == first.key:
-                    focus.append(self._donations.popleft())
-                return Turn(focus=focus, visible=visible, mood=self._mood(visible))
+                return self._donation_turn()
             if not self._normal:
                 return None
             if len(self._normal) <= self.settings.busy_threshold:
-                return self._take_all_mode()
-            return self._busy_mode(now)
+                return self._quiet_glance(now)
+            return self._busy_glance(now)
 
-    # 적을 때: 가장 오래된 것부터 전부. 같은 사람 연속 채팅은 묶음.
-    def _take_all_mode(self) -> Turn:
-        first = self._normal.popleft()
-        focus = [first]
-        while self._normal and self._normal[0].key == first.key and len(focus) < 4:
-            focus.append(self._normal.popleft())
-        visible = list(self._normal)[-self.settings.visible_window:]
-        return Turn(focus=focus, visible=visible, mood=self._mood(focus + visible))
+    def _donation_turn(self) -> Turn:
+        focus = [self._donations.popleft()]
+        while self._donations and len(focus) < 3:
+            focus.append(self._donations.popleft())
+        return Turn(focus=focus, mood=self._mood(list(self._normal)[-self.settings.visible_window:]))
 
-    # 많을 때: 지나간 채팅은 넘기고, 보이는 것 중 하나를 고른다.
-    def _busy_mode(self, now: float) -> Turn:
+    # 적을 때: 쌓인 채팅을 다 본다. ㅋㅋ만 있으면 분위기로만.
+    def _quiet_glance(self, now: float) -> Turn:
+        seen = []
+        while self._normal and len(seen) < self.settings.max_take_all:
+            seen.append(self._normal.popleft())
+        focus = [m for m in seen if not is_plain_reaction(m.text)]
+        mood = self._mood(seen)
+        if not focus:
+            if len(seen) == 1:
+                return None   # ㅋㅋ 한 줄은 보고 넘어간다(하던 말 계속)
+            return Turn(focus=[], mood=mood or "웃음/짧은 반응이 몇 개 올라옴")
+        return Turn(focus=focus, mood=mood, greetings=[m for m in focus if is_greeting(m.text)])
+
+    # 많을 때: 흘러간 건 넘기고, 화면에 보이는 것 중 눈에 띄는 몇 개만.
+    def _busy_glance(self, now: float) -> Turn:
         s = self.settings
         skipped = 0
         while self._normal and (now - self._normal[0].received_at) > s.stale_seconds:
             self._normal.popleft()
             skipped += 1
-        while len(self._normal) > s.visible_window:
-            self._normal.popleft()
-            skipped += 1
-        self.total_skipped += skipped
-        visible = list(self._normal)
-        if not visible:
-            return Turn(focus=[], visible=[], skipped=skipped)
+        visible = list(self._normal)[-s.visible_window:]
+        skipped += len(self._normal) - len(visible)
+        self._normal.clear()          # 한 번 훑은 채팅으로는 돌아가지 않는다
         mood = self._mood(visible)
-        candidates = [m for m in visible if not self._is_plain_reaction(m.text)]
-        if not candidates:
-            # 전부 ㅋㅋ 같은 반응뿐이면 하나하나 답하지 않고 분위기로만 반응
-            self._normal.clear()
-            self.total_skipped += len(visible)
-            return Turn(focus=[], visible=visible, mood=mood, skipped=skipped + len(visible))
-        best = max(candidates, key=lambda m: (self._score(m), m.received_at))
-        focus = [m for m in visible if m.key == best.key and not self._is_plain_reaction(m.text)][-3:]
-        for m in focus:
-            self._normal.remove(m)
-        # 화면에 남은 순수 반응 채팅은 이미 '본' 것으로 치고 비운다
-        for m in [m for m in self._normal if self._is_plain_reaction(m.text)]:
-            self._normal.remove(m)
-            skipped += 1
-            self.total_skipped += 1
-        return Turn(focus=focus, visible=visible, mood=mood, skipped=skipped)
+        candidates = [m for m in visible if not is_plain_reaction(m.text)]
+        # 같은 사람이 여러 줄 쳤으면 가장 최근 것 기준으로 묶음
+        by_user: dict[str, list[ChatMessage]] = {}
+        for m in candidates:
+            by_user.setdefault(m.key, []).append(m)
+        ranked = sorted(by_user.values(), key=lambda ms: (self._score(ms[-1], now), ms[-1].received_at),
+                        reverse=True)
+        focus: list[ChatMessage] = []
+        greetings_taken = 0
+        for ms in ranked:
+            if len(focus) >= s.max_pick:
+                break
+            last = ms[-1]
+            if is_greeting(last.text):
+                if greetings_taken >= 2:   # 인사가 쏟아지면 두어 명만 받아준다
+                    continue
+                greetings_taken += 1
+            focus.extend(ms[-2:])
+        focus.sort(key=lambda m: m.received_at)
+        skipped += len(visible) - len(focus)
+        self.total_skipped += skipped
+        return Turn(focus=focus, mood=mood, skipped=skipped, busy=True,
+                    greetings=[m for m in focus if is_greeting(m.text)])
 
-    def _score(self, m: ChatMessage) -> float:
+    def _score(self, m: ChatMessage, now: float) -> float:
         text = m.text
-        score = 0.0
         low = text.lower()
+        score = 0.0
         if any(name and name.lower() in low for name in self.settings.streamer_names):
             score += 3
         if any(h in text for h in _QUESTION_HINTS):
             score += 2
         seen = self._seen_users[m.key]
-        if seen >= 3:
-            score += min(2.0, seen / 5)
+        if is_greeting(text):
+            score += 1.5 if seen <= 2 else 0.3   # 처음 온 사람 인사는 눈에 띈다
+        elif seen >= 5:
+            score += 1                           # 단골
         length = len(text.strip())
-        if 4 <= length <= 80:
+        if 4 <= length <= 60:
             score += 1
-        elif length > 150:
+        elif length > 120:
             score -= 1
+        last = self._last_answered.get(m.key)
+        if last is not None and now - last < self.settings.recent_answer_seconds:
+            score -= 2.5                         # 방금 답한 사람은 뒤로
         return score
 
     def _mood(self, msgs: list[ChatMessage]) -> str:
         if not msgs:
             return ""
         laughs = sum(1 for m in msgs if _LAUGH.match(m.text.strip() or "x"))
-        if laughs >= 3 and laughs >= len(msgs) / 2:
-            return "채팅창에 웃음(ㅋㅋ) 반응이 많음"
+        if laughs >= 3 and laughs >= len(msgs) / 3:
+            return "웃음(ㅋㅋ) 반응이 많음"
         texts = Counter(m.text.strip() for m in msgs if m.text.strip())
         if texts:
             word, n = texts.most_common(1)[0]
             if n >= 3:
-                return f"같은 채팅 '{word[:20]}'이(가) 여러 번 올라옴"
+                return f"'{word[:20]}' 같은 채팅이 여러 개"
         return ""
-
-    @staticmethod
-    def _is_plain_reaction(text: str) -> bool:
-        t = text.strip()
-        return bool(_LAUGH.match(t) or _SHORT_REACTION.match(t)) and len(t) <= 20
 
     def _is_banned(self, text: str) -> bool:
         low = text.lower()

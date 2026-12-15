@@ -139,6 +139,7 @@ class Engine:
 
             self.state = "방송중"
             plan = plan_end(cfg.schedule)
+            brain.facts = self._facts(plan)
             self.event("log", f"예정 종료: {plan.planned_end:%H:%M} (최소 {plan.min_end:%H:%M})")
             self._talk(brain, "[상황] 방송을 막 켰다. 시청자들에게 오프닝 인사를 하고 오늘 할 것"
                               f"({cfg.persona.concept})을 짧게 말해.")
@@ -256,26 +257,27 @@ class Engine:
         mem = getattr(self, "_memory", None)
         lines = []
         if turn.focus:
-            lines.append("[지금 반응할 채팅]")
-            lines += [m.describe() for m in turn.focus]
-            hints = {mem.viewer_hint(m) for m in turn.focus} if mem else set()
-            hints.discard("")
-            if hints:
-                lines.append("[참고] " + " / ".join(hints))
-            others = [m for m in turn.visible if m not in turn.focus][-8:]
-            if others:
-                lines.append("[화면에 같이 보이는 채팅(참고만, 전부 답할 필요 없음)]")
-                lines += [m.describe() for m in others]
+            lines.append("[방금 채팅창에서 눈에 들어온 채팅]")
+            for m in turn.focus:
+                tag = []
+                n = self.picker.chat_count(m) if self.picker else 0
+                if n <= 1 and not m.is_donation:
+                    tag.append("처음 채팅")
+                hint = mem.viewer_hint(m) if mem else ""
+                if hint:
+                    tag.append(hint)
+                lines.append(m.describe() + (f"  ({', '.join(tag)})" if tag else ""))
             if turn.mood:
                 lines.append(f"[채팅 분위기] {turn.mood}")
-            if any(m.is_donation for m in turn.focus):
-                lines.append("후원이다. 후원자 닉네임을 부르며 고맙다고 하고 메시지에 반응해.")
+            if turn.has_donation:
+                lines.append("후원이 들어왔다. 후원자 닉네임을 부르며 고맙다고 하고 메시지가 있으면 반응해.")
+            elif turn.busy:
+                lines.append("채팅이 빠르게 올라가는 중이다. 이 중 하나둘만 골라 짧게 받아쳐.")
             else:
-                lines.append("스트리머로서 이 채팅에 바로 반응해.")
+                lines.append("사람 스트리머처럼 한 흐름으로 받아쳐. 전부 따로 답할 필요 없다.")
         else:
             lines.append(f"[채팅 분위기] {turn.mood or '가벼운 반응 채팅이 올라옴'}")
-            lines.append("하나하나 답하지 말고 같이 반응하거나 하던 얘기를 자연스럽게 이어가. "
-                         "채팅창 상황을 설명하지 마.")
+            lines.append("따로 답하지 말고 같이 반응하거나 하던 얘기를 이어가. 채팅창 상황을 설명하지 마.")
         t0 = time.monotonic()
         oldest = min((m.received_at for m in turn.focus), default=t0)
         said = self._talk(brain, "\n".join(lines))
@@ -283,9 +285,21 @@ class Engine:
             delay = (t0 - oldest) + self.speaker.first_audio_delay
             self.stats["delays"].append(delay)
             self.event("log", f"채팅 → 첫 마디까지 {delay:.1f}초")
-        if said:
+        if said and self.picker is not None:
+            self.picker.mark_answered(turn.focus)
             self.stats["answered"] += len(turn.focus)
         self.stats["skipped"] = self.picker.total_skipped if self.picker else 0
+
+    def _facts(self, plan) -> str:
+        days = "월화수목금토일"
+        sch = self.cfg.schedule
+        lines = [f"- 오늘: {datetime.now():%Y년 %m월 %d일} ({days[datetime.now().weekday()]}요일)",
+                 f"- 방송 시작: {plan.started:%H시 %M분}",
+                 f"- 오늘 방송은 대략 {plan.planned_end:%H시 %M분}쯤 끝낼 예정 (정확히 약속하지는 말 것)"]
+        if sch.days:
+            lines.append("- 평소 방송 요일: " + ", ".join(days[d] for d in sorted(sch.days) if 0 <= d <= 6)
+                         + f" / 보통 {sch.start_from}~{sch.start_to} 사이에 시작")
+        return "\n".join(lines)
 
     def _idle_situation(self) -> str:
         p = self.cfg.persona

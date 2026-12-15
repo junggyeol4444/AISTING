@@ -26,9 +26,9 @@ class FakeOllama(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         last = body["messages"][-1]["content"]
         PROMPTS.append(last)
-        if "지금 반응할 채팅" in last:
+        if "눈에 들어온 채팅" in last:
             nick = last.split("\n")[1].split(":")[0].split("] ")[-1]
-            reply = f"{nick}님 반가워요. 좋은 질문이네요!"
+            reply = f"{nick}님 답변."
         elif "오프닝" in last:
             reply = "안녕하세요 여러분! 오늘도 시작합니다."
         elif "끝낼 시간" in last:
@@ -78,7 +78,7 @@ class EngineTests(unittest.TestCase):
         self.assertTrue((Path(cfg.data_dir) / "memory.json").exists())
         # 후원이 일반 채팅보다 먼저 읽혀야 함 (둘 다 대기 중이었을 때)
         donation_prompt = next(i for i, p in enumerate(PROMPTS) if "후원" in p and "영희" in p)
-        normal_prompt = next(i for i, p in enumerate(PROMPTS) if "철수" in p and "지금 반응할" in p)
+        normal_prompt = next(i for i, p in enumerate(PROMPTS) if "철수" in p and "눈에 들어온" in p)
         self.assertLess(min(donation_prompt, normal_prompt), 3)
 
 
