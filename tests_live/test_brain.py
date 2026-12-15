@@ -88,6 +88,12 @@ class BrainTests(unittest.TestCase):
         self.assertTrue(is_narration("좋은 질문이네요!"))
         self.assertFalse(is_narration("오후 3시쯤까지 할 것 같아요"))
 
+    def test_foreign_script(self):
+        from aisting_live.brain import has_foreign_script
+        self.assertTrue(has_foreign_script("어夜 재미있게 보여주셨나 봐요!"))
+        self.assertTrue(has_foreign_script("ありがとう"))
+        self.assertFalse(has_foreign_script("오늘 재밌었어요 ㅋㅋ OK"))
+
     def test_split_and_clean(self):
         self.assertEqual(list(split_sentences(iter(["응. 그래서 ", "말이야 진짜?"]))), ["응. 그래서 말이야 진짜?"])
         self.assertEqual(clean_line("*웃음* 아 진짜 😂 웃기네"), "아 진짜 웃기네")

@@ -44,6 +44,14 @@ class Obs:
         except Exception:
             pass   # 자막 실패는 방송을 멈추지 않는다
 
+    def set_scene(self, name: str) -> None:
+        if not name:
+            return
+        try:
+            self._c().set_current_program_scene(name)
+        except Exception:
+            pass   # 장면 전환 실패는 방송을 멈추지 않는다
+
     def close(self) -> None:
         if self._client is not None:
             try:

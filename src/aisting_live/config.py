@@ -80,6 +80,9 @@ class ObsConfig:
     port: int = 4455
     password: str = ""
     subtitle_source: str = ""         # 자막을 띄울 OBS 텍스트 소스 이름(선택)
+    scene_warmup: str = ""            # 워밍업 때 장면 이름(선택, 비우면 안 바꿈)
+    scene_live: str = ""              # 본방송 장면 이름(선택)
+    scene_ending: str = ""            # 마무리 장면 이름(선택)
 
 
 @dataclass
@@ -95,6 +98,9 @@ class ScheduleConfig:
     hard_end_time: str = ""           # 예: "02:00" 이 시각 넘으면 마무리
     idle_talk_seconds: int = 40       # 채팅이 이 시간 없으면 혼잣말
     wait_live_seconds: int = 90       # 방송 시작 후 플랫폼 채팅 연결 대기
+    warmup_seconds: int = 60          # 켜자마자 떠들지 않고 '세팅 중' 분위기로 있는 시간
+    wind_down_minutes: int = 3        # "슬슬 마무리" 예고 후 실제 끝내기까지
+    rest_day_chance: float = 0.1      # 방송 요일이어도 가끔 쉬는 확률(0~1)
 
 
 @dataclass
@@ -102,6 +108,7 @@ class NoticeConfig:
     discord_webhook: str = ""
     notice_before_minutes: int = 10
     end_notice: bool = True
+    ai_text: bool = True              # 공지 문구를 AI가 매번 다르게 씀
 
 
 @dataclass

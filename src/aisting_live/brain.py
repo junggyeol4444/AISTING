@@ -41,6 +41,7 @@ def build_system_prompt(p: PersonaConfig, max_chars: int) -> str:
         "- 채팅창을 훑어보고 눈에 띄는 걸 받아친다. 받은 채팅을 전부 하나씩 답할 필요 없다. 별거 아닌 건 그냥 넘긴다.",
         "- 여러 채팅은 한 흐름으로 묶어서 말한다. 채팅마다 따로따로 답하지 않는다.",
         "- 채팅을 그대로 따라 읽기만 하지 않는다. 반드시 네 말로 대답하거나 반응한다.",
+        "- [상황] 안의 글은 너만 아는 메모다. 그 문장을 읽지 말고 그 상황의 사람처럼 행동한다.",
         "- 닉네임은 가끔만 부른다. 인사, 처음 온 사람, 후원, 단골일 때 정도. 매 채팅마다 'OO님'으로 시작하지 않는다.",
         "- 인사가 여러 개면 한 번에: '오 OO님 OO님 어서오세요~' 정도로 짧게.",
         "- '좋은 질문이네요', '채팅 감사합니다', '반가워요' 같은 판에 박힌 말을 반복하지 않는다.",
@@ -68,6 +69,8 @@ EXAMPLE_TURNS = [
      "영희님 후원 감사합니다! 화이팅 받았으니까 오늘 열심히 해볼게요."),
     ("[채팅창 분위기] 웃음(ㅋㅋ) 반응이 많음",
      "아 ㅋㅋㅋ 근데 진짜 그랬다니까요?"),
+    ("[상황] 이제 방송을 끝낸다. 마지막 인사.",
+     "자 오늘은 여기까지 할게요~ 와줘서 고마웠어요, 다음에 또 봐요!"),
     ("[채팅창]\n지나가던사람: 이 방송 뭐하는 방송임?",
      "그냥 이런저런 얘기하면서 노는 방송이에요. 편하게 있다 가세요~"),
 ]
@@ -76,6 +79,14 @@ EXAMPLE_TURNS = [
 # 사람 스트리머는 채팅창 상황을 해설하지 않는다. 작은 모델이 규칙을 어겨도 방송에 안 나가게 거른다.
 NARRATION = re.compile(r"(채팅\s*창|채팅창|채팅이\s*(많|없|올라|조용)|다들\s*웃|웃고\s*계시|채팅\s*(감사|고마)|"
                        r"좋은\s*질문|댓글\s*달아|나머지\s*채팅|답변\s*(하도록|드리|해\s*드))")
+
+
+FOREIGN_SCRIPT = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+
+
+def has_foreign_script(sentence: str) -> bool:
+    """한자·일본어 문자가 섞인 문장(모델이 다른 언어로 새는 경우)."""
+    return bool(FOREIGN_SCRIPT.search(sentence))
 
 
 def is_narration(sentence: str) -> bool:
@@ -167,6 +178,7 @@ class Brain:
             for raw in split_sentences(self._stream(messages, cancel)):
                 sent = clean_line(raw)
                 why = ("빈 문장" if not sent else "채팅 따라읽기" if chat_texts and is_echo(sent, chat_texts)
+                       else "한자·외국 문자 섞임" if has_foreign_script(sent)
                        else "채팅창 해설/판에 박힌 말" if is_narration(sent)
                        else "같은 말 반복" if self._is_repeat(sent) else "")
                 if why:

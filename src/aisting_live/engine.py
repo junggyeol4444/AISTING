@@ -79,11 +79,17 @@ class Engine:
     # ---- 자동 모드 ----
     def run_forever(self) -> None:
         sch = self.cfg.schedule
+        after = None
         while not self._stop.is_set():
-            start = next_start(sch)
+            start = next_start(sch, after)
             if start is None:
                 self.event("error", "방송 요일이 설정되지 않았습니다.")
                 return
+            if random.random() < sch.rest_day_chance:
+                self.event("status", f"{start:%m월 %d일}은 쉬는 날로 정함(가끔 쉬기)")
+                after = datetime.combine(start.date() + timedelta(days=1), datetime.min.time())
+                continue
+            after = None
             self.next_start_at = start
             self.state = "대기"
             self.event("status", f"다음 방송 시작 예정: {start:%m월 %d일 %H:%M}")
@@ -92,30 +98,36 @@ class Engine:
                 left = (start - datetime.now()).total_seconds()
                 if (not noticed and self.cfg.notice.discord_webhook
                         and left <= self.cfg.notice.notice_before_minutes * 60):
-                    self._notice(f"{self.cfg.persona.name} 방송이 곧 시작됩니다! ({start:%H:%M} 예정)")
+                    self._notice("before", Brain(self.cfg.brain, self.cfg.persona),
+                                 f"{self.cfg.persona.name} 방송이 곧 시작됩니다! ({start:%H:%M} 예정)",
+                                 f"방송 시작 예정 시각: {spoken_time(start)}")
                     noticed = True
                 self._stop.wait(min(30, max(1, left)))
             if self._stop.is_set():
                 return
             self._end_now.clear()
-            self.run_broadcast()
-            # 같은 시작 범위 안에서 두 번 켜지지 않게 잠깐 쉰다
-            self._stop.wait(60)
+            try:
+                self.run_broadcast()
+            except Exception as e:   # 한 번 실패해도 자동 모드는 계속 돈다
+                self.event("error", f"방송 실패: {e}")
+            after = datetime.now() + timedelta(minutes=10)   # 같은 시작 범위에서 두 번 켜지지 않게
 
     # ---- 방송 한 번 ----
     def run_broadcast(self, use_obs: bool | None = None, use_sources: bool = True) -> None:
         cfg = self.cfg
+        sch = cfg.schedule
         use_obs = cfg.obs.enabled if use_obs is None else use_obs
         broadcast_id = datetime.now().strftime("%Y%m%d-%H%M")
         self.stats = {"received": 0, "answered": 0, "skipped": 0, "delays": []}
         self.state = "준비"
+        self._end_now.clear()
         memory = Memory(cfg.data_dir)
         self._memory, self._broadcast_id = memory, broadcast_id
+        self._donations: list[str] = []
         brain = Brain(cfg.brain, cfg.persona)
         brain.long_memory = memory.long_memory_text()
         if os.environ.get("AISTING_DEBUG"):
             brain.on_debug = lambda t: self.event("log", "[확인] " + t)
-        self.busy = False
         c = cfg.chat
         self.picker = ChatPicker(PickerSettings(
             streamer_names=tuple([cfg.persona.name] + list(cfg.persona.other_names)),
@@ -139,11 +151,12 @@ class Engine:
                                    on_line=lambda s: self._said(s, obs),
                                    on_idle=lambda: obs and obs.set_subtitle(""))
             if obs is not None:
+                obs.set_scene(cfg.obs.scene_warmup)
                 self.event("status", "OBS 방송 시작 중")
                 obs.start_stream()
                 self.event("log", "OBS 방송 시작됨")
             if cfg.notice.discord_webhook:
-                self._notice(f"{cfg.persona.name} 방송 시작했어요!")
+                self._notice("start", brain, f"{cfg.persona.name} 방송 시작했어요!", "")
             if use_sources:
                 sources, errors = build_sources(cfg.chat, self._on_chat,
                                                 lambda p, s: self.event("status", f"{p}: {s}"))
@@ -151,21 +164,44 @@ class Engine:
                     self.event("error", e)
                 for s in sources:
                     s.start()
-                self._wait_sources(sources, cfg.schedule.wait_live_seconds)
+                self._wait_sources(sources, sch.wait_live_seconds)
 
-            self.state = "방송중"
-            plan = plan_end(cfg.schedule)
+            plan = plan_end(sch)
             brain.facts = self._facts(plan)
             self.event("log", f"예정 종료: {plan.planned_end:%H:%M} (최소 {plan.min_end:%H:%M})")
-            self._talk(brain, f"[상황] 방금 방송을 켰다. 오늘 할 것: {cfg.persona.concept}")
+            # 워밍업: 켜자마자 떠들지 않는다. 세팅하는 척하며 들어오는 사람만 맞이.
+            phase = "warmup" if sch.warmup_seconds > 0 else "opening"
+            self.state = "워밍업" if phase == "warmup" else "방송중"
+            if phase == "warmup":
+                self._talk(brain, "[상황] 방송 화면은 켰는데 아직 본격 시작 전이다. 세팅 만지는 중.")
+            phase_started = time.monotonic()
+            wind_started = 0.0
+            reason = ""
             last_activity = time.monotonic()
             last_chat_dt = datetime.now()
             while not self._stop.is_set():
-                if self._end_now.is_set():
-                    reason = "운영자 종료"
-                    break
-                reason = plan.should_end(datetime.now(), last_chat_dt)
-                if reason:
+                now_m = time.monotonic()
+                if phase == "warmup" and (now_m - phase_started >= sch.warmup_seconds or self._end_now.is_set()):
+                    phase = "opening"
+                if phase == "opening":
+                    phase, self.state = "live", "방송중"
+                    if obs is not None:
+                        obs.set_scene(cfg.obs.scene_live)
+                    self._talk(brain, f"[상황] 이제 본격적으로 방송 시작. 오늘 할 것: {cfg.persona.concept}")
+                    last_activity = time.monotonic()
+                    continue
+                if phase == "live":
+                    reason = "운영자 종료" if self._end_now.is_set() else plan.should_end(datetime.now(), last_chat_dt)
+                    if reason:
+                        phase, self.state, wind_started = "winddown", "마무리 중", time.monotonic()
+                        self._end_now.clear()
+                        self.event("log", f"마무리 예고 ({reason})")
+                        brain.facts += "\n- 곧 방송을 끝낼 예정이다(몇 분 안에)."
+                        self._talk(brain, "[상황] 슬슬 방송을 마무리할 때가 됐다. 끝내기 전에 곧 끝낸다고만 말해 둔다.")
+                        last_activity = time.monotonic()
+                        continue
+                if phase == "winddown" and (self._end_now.is_set()
+                                            or now_m - wind_started >= sch.wind_down_minutes * 60):
                     break
                 try:
                     order = self._instructions.get_nowait()
@@ -187,7 +223,7 @@ class Engine:
                         self._in_turn = False
                     continue
                 self._in_turn = False
-                if time.monotonic() - last_activity >= cfg.schedule.idle_talk_seconds:
+                if phase != "warmup" and time.monotonic() - last_activity >= sch.idle_talk_seconds:
                     self._talk(brain, self._idle_situation())
                     last_activity = time.monotonic()
                     continue
@@ -195,8 +231,15 @@ class Engine:
 
             if not self._stop.is_set():
                 self.state = "마무리"
-                self.event("log", f"방송 마무리 ({reason})")
-                self._talk(brain, "[상황] 이제 방송을 끝낼 시간이다. 마무리하고 들어간다.")
+                if obs is not None:
+                    obs.set_scene(cfg.obs.scene_ending)
+                self.event("log", f"방송 마무리 ({reason or '운영자 종료'})")
+                nxt = self._next_broadcast_text()
+                if nxt:
+                    brain.facts += f"\n- 다음 방송: {nxt}"
+                self._talk(brain, "[상황] 이제 방송을 끝낸다. 마지막 인사.")
+                if obs is not None:
+                    self._stop.wait(3)   # 마지막 말이 송출되도록 잠깐 기다림
         except Exception as e:
             self.event("error", f"방송 중 오류: {type(e).__name__}: {e}")
             traceback.print_exc()
@@ -214,9 +257,21 @@ class Engine:
                 self.speaker.close()
             self._summarize(brain, memory)
             if cfg.notice.discord_webhook and cfg.notice.end_notice:
-                self._notice(f"{cfg.persona.name} 방송 종료! 와주셔서 고마워요.")
+                nxt = self._next_broadcast_text()
+                self._notice("end", brain, f"{cfg.persona.name} 방송 종료! 와주셔서 고마워요."
+                             + (f" 다음 방송은 {nxt}" if nxt else ""),
+                             f"다음 방송: {nxt}" if nxt else "")
             self.state = "종료"
             self.event("status", "방송 종료")
+
+    def _next_broadcast_text(self) -> str:
+        if not self.cfg.schedule.days:
+            return ""
+        nxt = next_start(self.cfg.schedule, datetime.now() + timedelta(hours=6))
+        if nxt is None:
+            return ""
+        days = "월화수목금토일"
+        return f"{days[nxt.weekday()]}요일 {spoken_time(nxt.replace(minute=0))}쯤"
 
     # ---- 내부 ----
     def event(self, kind: str, text: str) -> None:
@@ -224,8 +279,31 @@ class Engine:
             self.on_event(kind, text)
         except Exception:
             pass
+        try:   # 방송 기록 파일: data_dir/logs/날짜.log
+            d = os.path.join(self.cfg.data_dir, "logs")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, datetime.now().strftime("%Y-%m-%d") + ".log"), "a", encoding="utf-8") as f:
+                f.write(f"{datetime.now():%H:%M:%S} [{kind}] {text}\n")
+        except Exception:
+            pass
 
-    def _notice(self, text: str) -> None:
+    def _notice(self, kind: str, brain: Brain | None, fallback: str, facts: str) -> None:
+        text = fallback
+        if self.cfg.notice.ai_text and brain is not None:
+            ask = {"before": "곧 방송을 시작한다는 디스코드 공지",
+                   "start": "방금 방송을 켰다는 디스코드 공지",
+                   "end": "방송을 끝냈다는 디스코드 공지(와줘서 고맙다는 말 포함)"}[kind]
+            try:
+                t = brain.complete(
+                    f"{ask}를 방송인 본인 말투로 1~2문장 써줘. 매번 다른 표현으로. 사실 정보는 아래만 사용.\n"
+                    f"{facts or '(추가 정보 없음)'}\n공지 문장만 출력해.",
+                    system=brain.system_prompt()).strip().strip('"')
+                from .brain import FOREIGN_SCRIPT
+                t = FOREIGN_SCRIPT.sub("", t).strip()
+                if 5 <= len(t) <= 300:
+                    text = t
+            except Exception as e:
+                self.event("error", f"공지 문구 생성 실패 → 기본 문구 사용: {e}")
         try:
             notice.discord(self.cfg.notice.discord_webhook, text)
             self.event("log", "디스코드 공지: " + text)
@@ -237,6 +315,8 @@ class Engine:
         self.event("chat", msg.describe() + f"  ({msg.platform})")
         if getattr(self, "_memory", None) is not None:
             self._memory.note_chat(msg, self._broadcast_id)
+        if msg.is_donation and hasattr(self, "_donations"):
+            self._donations.append(f"{msg.user} {msg.donation_label}")
         if self.picker is not None:
             self.picker.add(msg)
 
@@ -331,6 +411,8 @@ class Engine:
                 memory.save()
                 return
             said = "\n".join(h["content"] for h in brain.history if h["role"] == "assistant")[-3000:]
+            if getattr(self, "_donations", None):
+                said += "\n[오늘 후원] " + ", ".join(self._donations[:20])
             summary = brain.complete(
                 "아래는 오늘 방송에서 네가 한 말이다. 다음 방송 때 기억할 내용(한 일, 약속, 기억할 시청자)을 "
                 "3줄 이내로 요약해.\n\n" + said,

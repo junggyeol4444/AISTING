@@ -42,17 +42,19 @@ LABELS = {
         "volume": "볼륨(0~2)"}),
     "obs": ("OBS", {
         "enabled": "OBS 자동 시작/종료 사용", "host": "주소", "port": "포트", "password": "비밀번호",
-        "subtitle_source": "자막 텍스트 소스 이름(선택)"}),
+        "subtitle_source": "자막 텍스트 소스 이름(선택)", "scene_warmup": "워밍업 장면 이름(선택)",
+        "scene_live": "본방송 장면 이름(선택)", "scene_ending": "마무리 장면 이름(선택)"}),
     "schedule": ("스케줄", {
         "auto_start": "(자동 모드 버튼으로 시작)", "days": "방송 요일(0=월 … 6=일, 쉼표)",
         "start_from": "시작 범위 처음(HH:MM)", "start_to": "시작 범위 끝(HH:MM)",
         "min_minutes": "최소 방송 시간(분)", "max_minutes": "최대 방송 시간(분)",
         "end_random_minutes": "종료 시각 랜덤 폭(분)", "end_on_quiet_minutes": "채팅 없으면 종료(분, 0=끔)",
         "hard_end_time": "무조건 끝낼 시각(HH:MM, 비우면 없음)", "idle_talk_seconds": "혼잣말 시작(조용한 초)",
-        "wait_live_seconds": "채팅 연결 대기(초)"}),
+        "wait_live_seconds": "채팅 연결 대기(초)", "warmup_seconds": "켜고 나서 워밍업(초)",
+        "wind_down_minutes": "마무리 예고 후 끝내기까지(분)", "rest_day_chance": "가끔 쉬는 확률(0~1)"}),
     "notice": ("공지", {
         "discord_webhook": "디스코드 웹훅 주소", "notice_before_minutes": "시작 전 공지(분)",
-        "end_notice": "종료 공지"}),
+        "end_notice": "종료 공지", "ai_text": "공지 문구를 AI가 매번 다르게"}),
 }
 SECRET = {"youtube_api_key", "openai_api_key", "anthropic_api_key", "password", "discord_webhook"}
 

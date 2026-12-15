@@ -29,9 +29,9 @@ class FakeOllama(BaseHTTPRequestHandler):
         if last.startswith("[채팅창]") or last.startswith("[후원]"):
             nick = last.split("\n")[1].split(":")[0].split("] ")[-1]
             reply = f"{nick.split(' (')[0]}님 답변."
-        elif "방금 방송을 켰다" in last:
+        elif "본격적으로 방송 시작" in last:
             reply = "안녕하세요 여러분! 오늘도 시작합니다."
-        elif "끝낼 시간" in last:
+        elif "이제 방송을 끝낸다" in last:
             reply = "오늘 고마웠어요. 다음에 봐요!"
         else:
             reply = "음, 그건 그렇고요."
@@ -52,13 +52,15 @@ class EngineTests(unittest.TestCase):
         cfg.schedule.min_minutes = 0
         cfg.schedule.max_minutes = 600
         cfg.schedule.idle_talk_seconds = 999
+        cfg.schedule.warmup_seconds = 1
+        cfg.schedule.wind_down_minutes = 0
         cfg.data_dir = tempfile.mkdtemp()
         events = []
         eng = Engine(cfg, on_event=lambda k, t: events.append((k, t)))
         th = threading.Thread(target=eng.run_broadcast, kwargs={"use_obs": False}, daemon=True)
         th.start()
         deadline = time.time() + 10
-        while eng.state != "방송중" and time.time() < deadline:
+        while eng.state not in ("워밍업", "방송중") and time.time() < deadline:
             time.sleep(0.05)
         eng.inject_chat("철수", "오늘 뭐 해요?")
         eng.inject_chat("영희", "형 힘내", donation=1000)
@@ -76,6 +78,9 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(any("다음에 봐요" in s for s in said), said)
         self.assertEqual(eng.state, "종료")
         self.assertTrue((Path(cfg.data_dir) / "memory.json").exists())
+        self.assertTrue(list((Path(cfg.data_dir) / "logs").glob("*.log")))
+        states = [t for k, t in events if k == "log"]
+        self.assertTrue(any("마무리 예고" in t for t in states), states)
         # 후원이 일반 채팅보다 먼저 읽혀야 함 (둘 다 대기 중이었을 때)
         donation_prompt = next(i for i, p in enumerate(PROMPTS) if "후원" in p and "영희" in p)
         normal_prompt = next(i for i, p in enumerate(PROMPTS) if "철수" in p and p.startswith("[채팅창]"))
@@ -83,6 +88,22 @@ class EngineTests(unittest.TestCase):
 
 
 class ScheduleTests(unittest.TestCase):
+    def test_rest_day_skips_to_next_day(self):
+        cfg = AppConfig()
+        cfg.schedule.days = [0, 1, 2, 3, 4, 5, 6]
+        cfg.schedule.rest_day_chance = 1.0   # 무조건 쉬면 계속 다음 날로 넘어가야 함
+        events = []
+        eng = Engine(cfg, on_event=lambda k, t: events.append(t))
+        cfg.data_dir = tempfile.mkdtemp()
+        th = threading.Thread(target=eng.run_forever, daemon=True)
+        th.start()
+        time.sleep(0.3)
+        eng.stop()
+        th.join(5)
+        rest = [t for t in events if "쉬는 날" in t]
+        self.assertGreaterEqual(len(rest), 3)
+        self.assertNotEqual(rest[0], rest[1])
+
     def test_next_start_inside_window(self):
         cfg = ScheduleConfig(days=[0], start_from="19:00", start_to="21:00")
         now = datetime(2026, 12, 15, 12, 0)   # 화요일
