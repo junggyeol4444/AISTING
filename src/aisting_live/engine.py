@@ -77,9 +77,23 @@ class Engine:
                                   donation_label=f"테스트 후원 {donation}" if donation else ""))
 
     # ---- 자동 모드 ----
+    def _last_broadcast_file(self) -> str:
+        return os.path.join(self.cfg.data_dir, "last_broadcast.txt")
+
+    def _last_broadcast_date(self):
+        try:
+            with open(self._last_broadcast_file(), encoding="utf-8") as f:
+                return datetime.strptime(f.read().strip(), "%Y-%m-%d").date()
+        except Exception:
+            return None
+
     def run_forever(self) -> None:
         sch = self.cfg.schedule
         after = None
+        last = self._last_broadcast_date()
+        if last is not None and last >= datetime.now().date():
+            # 오늘 이미 방송했으면(프로그램이 재시작된 경우 포함) 내일부터
+            after = datetime.combine(last + timedelta(days=1), datetime.min.time())
         while not self._stop.is_set():
             start = next_start(sch, after)
             if start is None:
@@ -110,7 +124,8 @@ class Engine:
                 self.run_broadcast()
             except Exception as e:   # 한 번 실패해도 자동 모드는 계속 돈다
                 self.event("error", f"방송 실패: {e}")
-            after = datetime.now() + timedelta(minutes=10)   # 같은 시작 범위에서 두 번 켜지지 않게
+            # 하루 한 번: 다음 방송은 시작한 날의 다음 날부터
+            after = datetime.combine(start.date() + timedelta(days=1), datetime.min.time())
 
     # ---- 방송 한 번 ----
     def run_broadcast(self, use_obs: bool | None = None, use_sources: bool = True) -> None:
@@ -121,6 +136,14 @@ class Engine:
         self.stats = {"received": 0, "answered": 0, "skipped": 0, "delays": []}
         self.state = "준비"
         self._end_now.clear()
+        try:
+            if not use_sources:      # 시험 방송은 '오늘 방송함'으로 치지 않음
+                raise RuntimeError
+            os.makedirs(cfg.data_dir, exist_ok=True)
+            with open(self._last_broadcast_file(), "w", encoding="utf-8") as f:
+                f.write(datetime.now().strftime("%Y-%m-%d"))
+        except Exception:
+            pass
         memory = Memory(cfg.data_dir)
         self._memory, self._broadcast_id = memory, broadcast_id
         self._donations: list[str] = []

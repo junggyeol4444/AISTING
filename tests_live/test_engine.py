@@ -57,7 +57,8 @@ class EngineTests(unittest.TestCase):
         cfg.data_dir = tempfile.mkdtemp()
         events = []
         eng = Engine(cfg, on_event=lambda k, t: events.append((k, t)))
-        th = threading.Thread(target=eng.run_broadcast, kwargs={"use_obs": False}, daemon=True)
+        th = threading.Thread(target=eng.run_broadcast, kwargs={"use_obs": False, "use_sources": False},
+                              daemon=True)
         th.start()
         deadline = time.time() + 10
         while eng.state not in ("워밍업", "방송중") and time.time() < deadline:
@@ -79,6 +80,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(eng.state, "종료")
         self.assertTrue((Path(cfg.data_dir) / "memory.json").exists())
         self.assertTrue(list((Path(cfg.data_dir) / "logs").glob("*.log")))
+        self.assertFalse((Path(cfg.data_dir) / "last_broadcast.txt").exists())   # 시험 방송은 기록 안 함
         states = [t for k, t in events if k == "log"]
         self.assertTrue(any("마무리 예고" in t for t in states), states)
         # 후원이 일반 채팅보다 먼저 읽혀야 함 (둘 다 대기 중이었을 때)
@@ -88,6 +90,23 @@ class EngineTests(unittest.TestCase):
 
 
 class ScheduleTests(unittest.TestCase):
+    def test_no_second_broadcast_same_day_after_restart(self):
+        cfg = AppConfig()
+        cfg.data_dir = tempfile.mkdtemp()
+        cfg.schedule.days = [0, 1, 2, 3, 4, 5, 6]
+        cfg.schedule.start_from, cfg.schedule.start_to = "00:00", "23:59"
+        cfg.schedule.rest_day_chance = 0
+        (Path(cfg.data_dir) / "last_broadcast.txt").write_text(datetime.now().strftime("%Y-%m-%d"))
+        events = []
+        eng = Engine(cfg, on_event=lambda k, t: events.append(t))
+        th = threading.Thread(target=eng.run_forever, daemon=True)
+        th.start()
+        time.sleep(0.3)
+        eng.stop()
+        th.join(5)
+        self.assertIsNotNone(eng.next_start_at)
+        self.assertGreater(eng.next_start_at.date(), datetime.now().date())
+
     def test_rest_day_skips_to_next_day(self):
         cfg = AppConfig()
         cfg.schedule.days = [0, 1, 2, 3, 4, 5, 6]
