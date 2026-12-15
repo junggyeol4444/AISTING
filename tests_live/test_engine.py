@@ -78,7 +78,7 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(any("철수님" in s for s in said), said)
         self.assertTrue(any("다음에 봐요" in s for s in said), said)
         self.assertEqual(eng.state, "종료")
-        self.assertTrue((Path(cfg.data_dir) / "memory.json").exists())
+        self.assertFalse((Path(cfg.data_dir) / "memory.json").exists())   # 시험 방송은 기억에 안 남김
         self.assertTrue(list((Path(cfg.data_dir) / "logs").glob("*.log")))
         self.assertFalse((Path(cfg.data_dir) / "last_broadcast.txt").exists())   # 시험 방송은 기록 안 함
         states = [t for k, t in events if k == "log"]
@@ -87,6 +87,29 @@ class EngineTests(unittest.TestCase):
         donation_prompt = next(i for i, p in enumerate(PROMPTS) if "후원" in p and "영희" in p)
         normal_prompt = next(i for i, p in enumerate(PROMPTS) if "철수" in p and p.startswith("[채팅창]"))
         self.assertLess(min(donation_prompt, normal_prompt), 3)
+
+
+class MemoryTests(unittest.TestCase):
+    def test_real_broadcast_saves_summary_and_viewers(self):
+        from aisting_live.chat import ChatMessage
+        from aisting_live.memory import Memory
+        cfg = AppConfig()
+        cfg.data_dir = tempfile.mkdtemp()
+        eng = Engine(cfg, on_event=lambda k, t: None)
+        mem = Memory(cfg.data_dir)
+        eng._memory, eng._broadcast_id, eng._donations = mem, "b1", []
+        eng._on_chat(ChatMessage("chzzk", "철수", "하이", user_id="u1"))
+        eng._on_chat(ChatMessage("test", "가짜", "하이"))
+
+        class FakeBrain:
+            history = [{"role": "assistant", "content": "오늘 마크 야생 시작했어요"}]
+
+            def complete(self, prompt, system=""):
+                return "마크 야생 시작함"
+        eng._summarize(FakeBrain(), mem)
+        again = Memory(cfg.data_dir)
+        self.assertEqual(again.summaries[-1]["text"], "마크 야생 시작함")
+        self.assertEqual([v["name"] for v in again.viewers.values()], ["철수"])
 
 
 class ScheduleTests(unittest.TestCase):

@@ -193,7 +193,8 @@ class Engine:
             brain.facts = self._facts(plan)
             self.event("log", f"예정 종료: {plan.planned_end:%H:%M} (최소 {plan.min_end:%H:%M})")
             # 워밍업: 켜자마자 떠들지 않는다. 세팅하는 척하며 들어오는 사람만 맞이.
-            phase = "warmup" if sch.warmup_seconds > 0 else "opening"
+            warmup = sch.warmup_seconds if use_sources else min(sch.warmup_seconds, 5)  # 시험 방송은 짧게
+            phase = "warmup" if warmup > 0 else "opening"
             self.state = "워밍업" if phase == "warmup" else "방송중"
             if phase == "warmup":
                 self._talk(brain, "[상황] 방송 화면은 켰는데 아직 본격 시작 전이다. 세팅 만지는 중.")
@@ -204,7 +205,7 @@ class Engine:
             last_chat_dt = datetime.now()
             while not self._stop.is_set():
                 now_m = time.monotonic()
-                if phase == "warmup" and (now_m - phase_started >= sch.warmup_seconds or self._end_now.is_set()):
+                if phase == "warmup" and (now_m - phase_started >= warmup or self._end_now.is_set()):
                     phase = "opening"
                 if phase == "opening":
                     phase, self.state = "live", "방송중"
@@ -278,7 +279,8 @@ class Engine:
                 obs.close()
             if self.speaker is not None:
                 self.speaker.close()
-            self._summarize(brain, memory)
+            if use_sources:            # 시험 방송은 기억(지난 방송 요약)에 남기지 않음
+                self._summarize(brain, memory)
             if cfg.notice.discord_webhook and cfg.notice.end_notice:
                 nxt = self._next_broadcast_text()
                 self._notice("end", brain, f"{cfg.persona.name} 방송 종료! 와주셔서 고마워요."
@@ -336,8 +338,8 @@ class Engine:
     def _on_chat(self, msg: ChatMessage) -> None:
         self.stats["received"] += 1
         self.event("chat", msg.describe() + f"  ({msg.platform})")
-        if getattr(self, "_memory", None) is not None:
-            self._memory.note_chat(msg, self._broadcast_id)
+        if getattr(self, "_memory", None) is not None and msg.platform != "test":
+            self._memory.note_chat(msg, self._broadcast_id)   # 시험 채팅은 단골 기록에 안 넣음
         if msg.is_donation and hasattr(self, "_donations"):
             self._donations.append(f"{msg.user} {msg.donation_label}")
         if self.picker is not None:
