@@ -242,6 +242,12 @@ class Engine:
             return []
         said = self.speaker.say(brain.speak(situation, cancel=self.speaker.cancel))
         for err in self.speaker.errors:
+            if "Connection refused" in err or "urlopen error" in err:
+                err += "\n   → AI 서버에 연결하지 못했습니다. Ollama가 켜져 있는지(또는 API 키·주소)를 확인하세요."
+            elif "HTTP Error 401" in err or "HTTP Error 403" in err:
+                err += "\n   → API 키가 잘못됐거나 권한이 없습니다."
+            elif "HTTP Error 404" in err:
+                err += "\n   → AI 모델 이름이나 주소가 잘못됐습니다. (Ollama는 'ollama pull 모델이름' 필요)"
             self.event("error", err)
         self.speaker.errors.clear()
         return said
@@ -277,7 +283,8 @@ class Engine:
             delay = (t0 - oldest) + self.speaker.first_audio_delay
             self.stats["delays"].append(delay)
             self.event("log", f"채팅 → 첫 마디까지 {delay:.1f}초")
-        self.stats["answered"] += len(turn.focus)
+        if said:
+            self.stats["answered"] += len(turn.focus)
         self.stats["skipped"] = self.picker.total_skipped if self.picker else 0
 
     def _idle_situation(self) -> str:

@@ -5,3 +5,8 @@ __pycache__/
 *.log
 .pytest_cache/
 data/
+
+# 새 방송 엔진(live-engine): 개인 설정·API 키·녹음·기억은 올리지 않음
+.venv-live/
+aisting_live_config.json
+aisting_live_data/
