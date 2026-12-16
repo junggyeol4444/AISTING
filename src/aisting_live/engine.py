@@ -403,6 +403,8 @@ class Engine:
         t0 = time.monotonic()
         oldest = min((m.received_at for m in turn.focus), default=t0)
         said = self._talk(brain, "\n".join(lines), [m.text for m in turn.focus if m.text])
+        if turn.has_donation and not self._stop.is_set():
+            said += self._ensure_thanks(brain, turn, said)
         if said and turn.focus and self.speaker is not None and self.speaker.first_audio_delay is not None:
             delay = (t0 - oldest) + self.speaker.first_audio_delay
             self.stats["delays"].append(delay)
@@ -422,6 +424,25 @@ class Engine:
             lines.append("- 평소 방송 요일: " + ", ".join(days[d] for d in sorted(sch.days) if 0 <= d <= 6)
                          + f" / 보통 {sch.start_from}~{sch.start_to} 사이에 시작")
         return "\n".join(lines)
+
+    _THANKS_WORDS = ("감사", "고마", "땡큐", "고맙")
+
+    def _ensure_thanks(self, brain: Brain, turn: Turn, said: list[str]) -> list[str]:
+        """후원·구독엔 사람 스트리머는 꼭 고맙다고 한다. AI 답에 감사가 빠졌으면 짧게 덧붙인다."""
+        if any(w in line for line in said for w in self._THANKS_WORDS) or self.speaker is None:
+            return []
+        names = []
+        for m in turn.focus:
+            if m.is_donation and m.user not in names:
+                names.append(m.user)
+        who = " ".join(f"{n}님" for n in names[:3])
+        sub = all(m.kind == "subscription" for m in turn.focus if m.is_donation)
+        line = random.choice([f"{who} 구독 감사합니다!", f"{who} 구독 고마워요!"] if sub else
+                             [f"{who} 감사합니다!", f"{who} 고마워요!", f"{who} 후원 감사해요!"])
+        extra = self.speaker.say(iter([line]))
+        from .brain import _norm
+        brain.recent_said.extend(_norm(x) for x in extra)
+        return extra
 
     def _idle_situation(self) -> str:
         p = self.cfg.persona

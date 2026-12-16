@@ -89,6 +89,33 @@ class EngineTests(unittest.TestCase):
         self.assertLess(min(donation_prompt, normal_prompt), 3)
 
 
+class ThanksTests(unittest.TestCase):
+    def test_adds_thanks_when_ai_forgot(self):
+        from aisting_live.chat import ChatMessage
+        from aisting_live.picker import Turn
+        cfg = AppConfig()
+        cfg.data_dir = tempfile.mkdtemp()
+        eng = Engine(cfg, on_event=lambda k, t: None)
+
+        class FakeSpeaker:
+            def __init__(self):
+                self.lines = []
+
+            def say(self, lines):
+                out = list(lines)
+                self.lines += out
+                return out
+
+        class FakeBrain:
+            recent_said = []
+        eng.speaker = FakeSpeaker()
+        turn = Turn(focus=[ChatMessage("chzzk", "영희", "화이팅", kind="donation")])
+        extra = eng._ensure_thanks(FakeBrain(), turn, ["영희님 화이팅 받았어요!"])
+        self.assertEqual(len(extra), 1)
+        self.assertIn("영희님", extra[0])
+        self.assertEqual(eng._ensure_thanks(FakeBrain(), turn, ["영희님 후원 감사합니다!"]), [])
+
+
 class MemoryTests(unittest.TestCase):
     def test_real_broadcast_saves_summary_and_viewers(self):
         from aisting_live.chat import ChatMessage
