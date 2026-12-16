@@ -79,6 +79,16 @@ class PickerTests(unittest.TestCase):
         self.assertEqual(turn.focus, [])
         self.assertIn("웃음", turn.mood)
 
+    def test_emote_only_is_just_a_reaction(self):
+        from aisting_live.chat import EMOTE_ONLY
+        p = ChatPicker(PickerSettings(busy_threshold=2, visible_window=10))
+        for i in range(6):
+            p.add(msg(f"u{i}", EMOTE_ONLY, 0))
+        p.add(msg("q", "오늘 뭐 먹었어요?", 0))
+        turn = p.next_turn(now=1)
+        self.assertEqual([m.user for m in turn.focus], ["q"])
+        self.assertIn("이모티콘", turn.mood)
+
     def test_banned_words_ignored(self):
         p = ChatPicker(PickerSettings(banned_words=("나쁜말",)))
         p.add(msg("x", "이 나쁜말 같은", 0))

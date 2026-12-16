@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import re
 import time
 from urllib.parse import urlencode
 
@@ -13,6 +14,8 @@ from ..chat import ChatMessage
 from .base import ChatSource, NotLiveYet, http_json
 
 API = "https://www.googleapis.com/youtube/v3/"
+# 유튜브 이모지는 본문에 :face-blue-smiling: 같은 글자로 섞여 온다(영문자가 들어간 것만 지움)
+_YT_EMOJI = re.compile(r":(?=[^:\s]*[A-Za-z])[A-Za-z0-9_-]{2,60}:")
 
 
 def parse_items(items: list) -> list[ChatMessage]:
@@ -24,7 +27,8 @@ def parse_items(items: list) -> list[ChatMessage]:
         name = author.get("displayName") or "시청자"
         uid = author.get("channelId") or name
         if kind == "textMessageEvent":
-            text = (sn.get("textMessageDetails") or {}).get("messageText") or sn.get("displayMessage", "")
+            raw = (sn.get("textMessageDetails") or {}).get("messageText") or sn.get("displayMessage", "")
+            text = re.sub(r"\s+", " ", _YT_EMOJI.sub(" ", raw)).strip() or ("(이모티콘)" if raw.strip() else "")
             if text:
                 out.append(ChatMessage("youtube", name, text, user_id=uid))
         elif kind in ("superChatEvent", "superStickerEvent"):

@@ -19,7 +19,7 @@ import time
 from collections import Counter, deque
 from dataclasses import dataclass, field
 
-from .chat import ChatMessage
+from .chat import EMOTE_ONLY, ChatMessage
 
 _LAUGH = re.compile(r"^[ㅋㅎㄱㄲzZ~!?.\s]+$")
 _SHORT_REACTION = re.compile(r"^[ㅠㅜㄷㅇㄴ?!~.\s]+$")
@@ -30,6 +30,8 @@ _QUESTION_HINTS = ("?", "뭐", "왜", "어떻게", "언제", "어디", "누구",
 
 def is_plain_reaction(text: str) -> bool:
     t = text.strip()
+    if t == EMOTE_ONLY:
+        return True       # 이모티콘만 친 채팅은 ㅋㅋ처럼 반응으로만 본다
     return bool(_LAUGH.match(t) or _SHORT_REACTION.match(t)) and len(t) <= 20
 
 
@@ -201,6 +203,9 @@ class ChatPicker:
         laughs = sum(1 for m in msgs if _LAUGH.match(m.text.strip() or "x"))
         if laughs >= 3 and laughs >= len(msgs) / 3:
             return "웃음(ㅋㅋ) 반응이 많음"
+        emotes = sum(1 for m in msgs if m.text.strip() == EMOTE_ONLY)
+        if emotes >= 3 and emotes >= len(msgs) / 3:
+            return "이모티콘 반응이 많음"
         texts = Counter(m.text.strip() for m in msgs if m.text.strip())
         if texts:
             word, n = texts.most_common(1)[0]

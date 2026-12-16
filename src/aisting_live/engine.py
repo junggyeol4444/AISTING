@@ -15,7 +15,7 @@ from typing import Callable
 
 from . import notice
 from .brain import Brain
-from .chat import ChatMessage
+from .chat import ChatMessage, clean_chat_text
 from .config import AppConfig
 from .memory import Memory
 from .obs import Obs
@@ -336,11 +336,12 @@ class Engine:
             self.event("error", f"디스코드 공지 실패: {e}")
 
     def _on_chat(self, msg: ChatMessage) -> None:
+        msg.text = clean_chat_text(msg.text)   # 이모티콘 코드·링크·너무 긴 채팅 정리
         self.stats["received"] += 1
         self.event("chat", msg.describe() + f"  ({msg.platform})")
         if getattr(self, "_memory", None) is not None and msg.platform != "test":
             self._memory.note_chat(msg, self._broadcast_id)   # 시험 채팅은 단골 기록에 안 넣음
-        if msg.is_donation and hasattr(self, "_donations"):
+        if msg.is_donation and hasattr(self, "_donations") and msg.platform != "test":
             self._donations.append(f"{msg.user} {msg.donation_label}")
         if self.picker is not None:
             self.picker.add(msg)

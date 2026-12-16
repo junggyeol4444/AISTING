@@ -1,7 +1,12 @@
 """치지직 채팅 수신 (로그인 없이 읽기 전용).
 
-일반 채팅: cmd 93101 / 최근 채팅 묶음: 15101 / 후원: 93102
-※ 후원 프레임 형식(extras 안 payAmount)은 공개 라이브러리 기준이며 실제 방송으로는 아직 확인 안 됨.
+일반 채팅: cmd 93101 (msgTypeCode 1) / 최근 채팅 묶음: 15101 (연결 전 채팅이라 안 읽음)
+cmd 93102 에는 여러 종류가 섞여 온다 (2026-12-16 실제 방송 6개 채널에서 확인):
+  msgTypeCode 10 = 후원 (extras: payAmount 금액(0인 경우도 있음), isAnonymous, donationType CHAT/MISSION_*,
+                         익명이면 profile 없음, 아니면 extras.nickname)
+  msgTypeCode 11 = 구독 (extras: month, tierName, nickname)
+  msgTypeCode 30 = 시스템 안내 ("채팅 참여가 제한되었습니다." 등) → 시청자 채팅 아님, 무시
+이모티콘은 본문에 {:이름:} 코드로 들어온다 (chat.clean_chat_text 에서 정리).
 """
 from __future__ import annotations
 
@@ -29,6 +34,13 @@ def _json_or_dict(value) -> dict:
     return {}
 
 
+def _int(v) -> int:
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def parse_frame(raw: str) -> list[ChatMessage]:
     frame = json.loads(raw)
     if not isinstance(frame, dict):
@@ -45,26 +57,34 @@ def parse_frame(raw: str) -> list[ChatMessage]:
     for item in body:
         if not isinstance(item, dict):
             continue
+        code = item.get("msgTypeCode", item.get("messageTypeCode"))
         text = item.get("msg") if isinstance(item.get("msg"), str) else item.get("content", "")
         if not isinstance(text, str):
             text = ""
         profile = _json_or_dict(item.get("profile"))
         extras = _json_or_dict(item.get("extras"))
-        nick = profile.get("nickname") or "익명"
+        nick = profile.get("nickname") or extras.get("nickname") or ""
         uid = str(item.get("uid") or profile.get("userIdHash") or "")
-        amount = 0
-        if cmd == CMD_DONATION or item.get("msgTypeCode") == 10 or "payAmount" in extras:
-            try:
-                amount = int(extras.get("payAmount") or 0)
-            except (TypeError, ValueError):
-                amount = 0
+        if cmd == CMD_CHAT:
+            if code not in (None, 1) or not text or not nick:
+                continue          # 일반 채팅만. 시스템 안내 등은 무시
+            out.append(ChatMessage("chzzk", str(nick), text, user_id=uid))
+        elif code == 10:          # 후원
+            amount = _int(extras.get("payAmount"))
             if extras.get("isAnonymous"):
-                nick = "익명 후원자"
-        if not text and amount <= 0:
-            continue
-        out.append(ChatMessage("chzzk", str(nick), text, donation=amount,
-                               donation_label=f"치즈 {amount}" if amount else "",
-                               user_id=uid))
+                nick, uid = "익명 후원자", ""
+            kind_name = "미션 후원" if str(extras.get("donationType") or "").startswith("MISSION") else "후원"
+            label = f"{kind_name} 치즈 {amount}" if amount > 0 else kind_name
+            body_text = text or str(extras.get("missionText") or "")
+            out.append(ChatMessage("chzzk", str(nick or "후원자"), body_text, donation=amount,
+                                   donation_label=label, user_id=uid, kind="donation"))
+        elif code == 11:          # 구독
+            month = _int(extras.get("month"))
+            label = f"구독 {month}개월" if month else "구독"
+            body_text = "" if text.strip().isdigit() else text
+            out.append(ChatMessage("chzzk", str(nick or "구독자"), body_text, donation_label=label,
+                                   user_id=uid, kind="subscription"))
+        # 그 밖의 종류(30 시스템 안내 등)는 시청자 채팅이 아니므로 무시
     return out
 
 
