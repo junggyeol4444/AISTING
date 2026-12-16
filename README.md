@@ -1,3 +1,30 @@
+# AISTING — 새 방송 엔진 (live-engine 브랜치)
+
+AI가 스스로 방송을 켜고, 사람 스트리머처럼 채팅을 읽고 바로 반응하고, 정해진 때 마무리하고 끄는 프로그램입니다.
+이 브랜치의 실제 프로그램은 `src/aisting_live/` 입니다. 아래쪽의 예전 설명(v105, `src/ai_broadcaster/`)은 이전 버전 기록이며 새 엔진은 그 코드를 쓰지 않습니다.
+
+## 빠른 시작 (Windows)
+1. 파이썬 3.10 이상 설치 ("Add python.exe to PATH" 체크)
+2. `AISTING_LIVE_설치.bat` 실행 → 필요한 패키지 설치
+3. `AISTING_LIVE_실행.bat` 실행 → 실행 화면 (방송 / 설정 / 내 목소리 학습)
+4. 화면 없이 스케줄대로 계속 돌리려면 `AISTING_LIVE_자동모드.bat` (꺼지면 자동으로 다시 켬)
+
+자세한 사용법, 지금까지 확인한 것과 못 한 것: **[AISTING_LIVE_사용법.txt](AISTING_LIVE_사용법.txt)**
+기획: [docs/ORIGINAL_PLAN.txt](docs/ORIGINAL_PLAN.txt)
+
+## 구성
+| 부분 | 파일 |
+|---|---|
+| 채팅 수신 (치지직·SOOP·유튜브·트위치, 후원·구독 인식, 자동 재접속) | `src/aisting_live/sources/` |
+| 사람처럼 채팅 고르기 (적으면 전부, 많으면 훑어서 2~3개, 후원 먼저) | `src/aisting_live/picker.py` |
+| AI 두뇌 (Ollama / OpenAI 호환 / Claude, 문장 단위로 바로 말하기, 이상한 말 거르기) | `src/aisting_live/brain.py` |
+| 목소리 (Windows 음성 / GPT-SoVITS, 가상 케이블 출력, 내 목소리 학습 도우미) | `src/aisting_live/voice/` |
+| 방송 진행 (워밍업 → 본방송 → 마무리 예고 → 끝, OBS, 스케줄, 공지, 기억) | `src/aisting_live/engine.py` |
+| 실행 화면 | `src/aisting_live/gui.py` |
+| 자동 테스트 | `tests_live/` (`python -m unittest discover -s tests_live`) |
+
+---
+
 # AISTING — 로컬 Windows 프로그램 누적 개발본 v105 (사용자 관점 오프라인 안정성 유지보수)
 
 **개발 방식: 이 대화에서 파일로만 전달.** GitHub·원격 저장소·자동 커밋·PR·병합은 사용하지 않습니다. 앱 자체에는 자동 개발 예약·방송 실행 기능이 없습니다. 사용자가 별도로 요청한 이 대화의 개발 예약은 앱 내부 예약과 다릅니다.
