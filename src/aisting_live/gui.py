@@ -33,7 +33,8 @@ LABELS = {
         "anthropic_api_key": "Claude API 키", "anthropic_model": "Claude 모델",
         "anthropic_base_url": "Claude 주소", "max_reply_chars": "한 번에 말할 최대 글자",
         "temperature": "창의성(0~1.5)", "history_turns": "기억할 최근 대화 수",
-        "history_max_chars": "최근 대화 기록 최대 글자 수"}),
+        "history_max_chars": "최근 대화 기록 최대 글자 수",
+        "output_banned_words": "말하면 안 되는 단어(쉼표, 기본 욕설은 자동)"}),
     "voice": ("목소리", {
         "engine": "목소리 종류(windows/gptsovits/none)", "windows_voice": "Windows 음성 이름(비우면 한국어)",
         "windows_rate": "Windows 말 빠르기(-10~10)", "gptsovits_url": "GPT-SoVITS 서버 주소",

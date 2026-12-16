@@ -58,6 +58,7 @@ class BrainConfig:
     temperature: float = 0.9
     history_turns: int = 16
     history_max_chars: int = 4000     # 최근 대화 기록 최대 글자 수
+    output_banned_words: list[str] = field(default_factory=list)  # 기본 욕설 목록 외에 말하면 안 되는 단어
 
 
 @dataclass

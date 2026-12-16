@@ -323,9 +323,9 @@ class Engine:
                     f"{ask}를 방송인 본인 말투로 1~2문장 써줘. 매번 다른 표현으로. 사실 정보는 아래만 사용.\n"
                     f"{facts or '(추가 정보 없음)'}\n공지 문장만 출력해.",
                     system=brain.system_prompt()).strip().strip('"')
-                from .brain import FOREIGN_SCRIPT
+                from .brain import FOREIGN_SCRIPT, is_banned_output
                 t = FOREIGN_SCRIPT.sub("", t).strip()
-                if 5 <= len(t) <= 300:
+                if 5 <= len(t) <= 300 and not is_banned_output(t, self.cfg.brain.output_banned_words):
                     text = t
             except Exception as e:
                 self.event("error", f"공지 문구 생성 실패 → 기본 문구 사용: {e}")

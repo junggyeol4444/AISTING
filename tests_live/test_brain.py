@@ -119,6 +119,22 @@ class BrainTests(unittest.TestCase):
         self.assertTrue(has_foreign_script("ありがとう"))
         self.assertFalse(has_foreign_script("오늘 재밌었어요 ㅋㅋ OK"))
 
+    def test_banned_output(self):
+        from aisting_live.brain import is_banned_output
+        self.assertTrue(is_banned_output("아 씨 발 진짜"))
+        self.assertTrue(is_banned_output("그건 좀 병.신 같은데"))
+        self.assertTrue(is_banned_output("이건 금지단어야", ["금지단어"]))
+        self.assertFalse(is_banned_output("여기가 시발점이에요"))
+        self.assertFalse(is_banned_output("시바견 귀엽다"))
+        self.assertFalse(is_banned_output("오늘 재밌었어요"))
+
+    def test_human_claim(self):
+        from aisting_live.brain import claims_human
+        self.assertTrue(claims_human("ㅋㅋㅋ 아니 사람 맞아요!"))
+        self.assertTrue(claims_human("저 AI 아니에요"))
+        self.assertFalse(claims_human("네 AI 맞아요 ㅋㅋ"))
+        self.assertFalse(claims_human("사람들 많이 왔네요"))
+
     def test_split_and_clean(self):
         self.assertEqual(list(split_sentences(iter(["응. 그래서 ", "말이야 진짜?"]))), ["응. 그래서 말이야 진짜?"])
         self.assertEqual(clean_line("*웃음* 아 진짜 😂 웃기네"), "아 진짜 웃기네")
