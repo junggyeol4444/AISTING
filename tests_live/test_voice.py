@@ -40,6 +40,30 @@ class FakePlayer:
         pass
 
 
+class SpeakableTests(unittest.TestCase):
+    def test_chat_style_to_spoken(self):
+        from aisting_live.voice.speakable import speakable
+        self.assertEqual(speakable("아 ㅋㅋㅋㅋ 진짜요?"), "아 크크크 진짜요?")
+        self.assertEqual(speakable("ㄹㅇ 맛있겠다~"), "리얼 맛있겠다")
+        self.assertEqual(speakable("ㅇㅋ 고고"), "오케이 고고")
+        self.assertEqual(speakable("아쉽다 ㅠㅠ"), "아쉽다")
+        self.assertEqual(speakable("ㅠㅠ"), "")
+        self.assertEqual(speakable("오후 3시쯤까지 할게요!"), "오후 3시쯤까지 할게요!")
+
+    def test_subtitle_keeps_original_voice_gets_spoken(self):
+        spoken = []
+
+        class RecTTS(TTS):
+            def synthesize(self, text):
+                spoken.append(text)
+                return tiny_wav()
+        shown = []
+        sp = Speaker(RecTTS(), FakePlayer(), on_line=shown.append)
+        sp.say(iter(["아 ㅋㅋㅋ 웃기네", "ㅠㅠ"]))
+        self.assertEqual(shown, ["아 ㅋㅋㅋ 웃기네", "ㅠㅠ"])     # 자막은 그대로
+        self.assertEqual(spoken, ["아 크크크 웃기네"])          # 목소리는 소리 나는 말만
+
+
 class VoiceTests(unittest.TestCase):
     def test_first_audio_starts_before_ai_finishes(self):
         player = FakePlayer()

@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable
 
 from .player import Player
+from .speakable import speakable
 from .tts import TTS
 
 _END = object()
@@ -71,7 +72,7 @@ class Speaker:
             for line in lines:
                 if self.cancel.is_set():
                     break
-                jobs.put((line, self._pool.submit(self.tts.synthesize, line)))
+                jobs.put((line, self._pool.submit(self._synth, line)))
         except Exception as e:
             self.errors.append(f"대사 생성 실패: {type(e).__name__}: {e}")
         finally:
@@ -80,6 +81,11 @@ class Speaker:
             self.speaking = False
             self.on_idle()
         return said
+
+    def _synth(self, line: str) -> bytes:
+        """자막은 원래 글, 목소리는 소리 내는 말로 (ㅋㅋ → 크크 등)."""
+        spoken = speakable(line)
+        return self.tts.synthesize(spoken) if spoken else b""
 
     def stop(self) -> None:
         self.cancel.set()
