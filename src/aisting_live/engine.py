@@ -164,6 +164,9 @@ class Engine:
             except Exception as e:
                 self.event("error", f"목소리 준비 실패 → 자막만 진행: {e}")
                 tts = SilentTTS()
+            problem = getattr(tts, "korean_problem", lambda: "")()
+            if problem:
+                self.event("error", problem)
             player = None
             if not isinstance(tts, SilentTTS):
                 try:

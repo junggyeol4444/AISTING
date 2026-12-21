@@ -284,7 +284,12 @@ class App(tk.Tk):
             from .voice.tts import build_tts
             tts = build_tts(self.cfg.voice)
             try:
+                problem = getattr(tts, "korean_problem", lambda: "")()
+                if problem:
+                    raise RuntimeError(problem)
                 wav = tts.synthesize(f"안녕하세요, {self.cfg.persona.name}입니다. 목소리 잘 들리나요?")
+                if not wav:
+                    raise RuntimeError("음성이 만들어지지 않았습니다(소리 없음).")
                 Player(self.cfg.voice.output_device, self.cfg.voice.volume).play(wav)
             finally:
                 tts.close()

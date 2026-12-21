@@ -37,7 +37,7 @@ try {
   }
   $s.Rate = [int]($args[1].Substring(1))
 } catch { Send 'FAIL' $_.Exception.Message; exit 1 }
-Send 'READY' $s.Voice.Name
+Send 'READY' ($s.Voice.Name + '|' + $s.Voice.Culture.Name)
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($line -eq $null -or $line -eq 'QUIT') { break }
@@ -53,6 +53,16 @@ while ($true) {
   }
 }
 """
+
+
+def _wav_frames(data: bytes) -> int:
+    import io
+    import wave
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            return w.getnframes()
+    except Exception:
+        return 0
 
 
 def _b64(s: str) -> str:
@@ -94,7 +104,17 @@ class WindowsTTS(TTS):
                     detail = ""
             self._kill()
             raise RuntimeError("Windows 음성 시작 실패: " + (detail or kind or "알 수 없는 오류"))
-        self.voice_name = text
+        self.voice_name, _, self.voice_culture = text.partition("|")
+        # 한국어 음성이 아니면 한국어 문장이 소리 없이(빈 wav) 만들어진다 (실제 Windows 에서 확인)
+        self.korean = self.voice_culture.lower().startswith("ko")
+
+    def korean_problem(self) -> str:
+        """한국어로 말할 수 없으면 이유 문구, 괜찮으면 빈 문자열."""
+        if self.korean:
+            return ""
+        return (f"지금 Windows 음성({self.voice_name})은 한국어를 읽지 못해 소리가 나지 않습니다. "
+                "Windows 에 한국어 음성(Microsoft Heami)이 있어야 합니다. 설정의 'Windows 음성 이름'을 비우면 "
+                "한국어 음성을 자동으로 고르고, 없으면 목소리 종류를 gptsovits 로 바꾸세요.")
 
     def _read_msg(self) -> tuple[str, str]:
         line = (self._proc.stdout.readline() or "").strip()
@@ -120,9 +140,12 @@ class WindowsTTS(TTS):
         if kind != "OK":
             raise RuntimeError("Windows 음성 변환 실패: " + (text or kind or "응답 없음"))
         try:
-            return path.read_bytes()
+            data = path.read_bytes()
         finally:
             path.unlink(missing_ok=True)
+        if _wav_frames(data) == 0:
+            return b""   # 소리 없는 wav 는 재생하지 않는다(자막만 읽는 시간만큼 보여줌)
+        return data
 
     def close(self) -> None:
         try:

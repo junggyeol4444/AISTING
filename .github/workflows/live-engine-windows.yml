@@ -58,8 +58,8 @@ jobs:
         env:
           PYTHONPATH: src
         run: |
-          python -c "from aisting_live.voice.tts import WindowsTTS; t = WindowsTTS(); w = t.synthesize('안녕하세요. 테스트입니다.'); t.close(); assert w[:4] == b'RIFF', w[:40]; print('voice', t.voice_name, 'bytes', len(w))"
-          python -c "from aisting_live.voice.tts import WindowsTTS; t = WindowsTTS(rate=-2); w = t.synthesize('slow test'); t.close(); assert w[:4] == b'RIFF'; print('rate -2 ok', len(w))"
+          python -c "from aisting_live.voice.tts import WindowsTTS; t = WindowsTTS(); k = t.synthesize('안녕하세요. 테스트입니다.'); e = t.synthesize('hello, this is a test.'); t.close(); print('voice', t.voice_name, t.voice_culture, 'korean', t.korean, 'ko bytes', len(k), 'en bytes', len(e)); assert e[:4] == b'RIFF' and len(e) > 1000; assert (len(k) > 1000) if t.korean else (k == b'' and t.korean_problem())"
+          python -c "from aisting_live.voice.tts import WindowsTTS; t = WindowsTTS(rate=-2); w = t.synthesize('slow test'); t.close(); assert w[:4] == b'RIFF' and len(w) > 1000; print('rate -2 ok', len(w))"
 
       - name: Installer bat (-CheckOnly)
         shell: pwsh

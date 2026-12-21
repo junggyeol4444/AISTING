@@ -100,10 +100,19 @@ if ((Test-Path $srcCfg) -and -not (Test-Path $dstCfg)) {
 Write-Step '5/5 EXE 자체 점검'
 $result = Join-Path $dist 'aisting_selftest.txt'
 Remove-Item $result -ErrorAction SilentlyContinue
-$proc = Start-Process -FilePath $exe -ArgumentList '--selftest' -WorkingDirectory $dist -Wait -PassThru
-if (Test-Path $result) { Get-Content $result -Encoding UTF8 | ForEach-Object { Write-Host "  $_" } }
+# Start-Process -Wait -PassThru 는 종료 코드를 빈 값으로 줄 때가 있어, 핸들을 먼저 잡고 직접 기다린다
+$proc = Start-Process -FilePath $exe -ArgumentList '--selftest' -WorkingDirectory $dist -PassThru
+$null = $proc.Handle
+$proc.WaitForExit()
+$exitCode = $proc.ExitCode
+$okText = $false
+if (Test-Path $result) {
+    $lines = @(Get-Content $result -Encoding UTF8)
+    $lines | ForEach-Object { Write-Host "  $_" }
+    $okText = [bool]($lines | Where-Object { $_ -like '*결과: 문제 없음*' })
+}
 Remove-Item $result -ErrorAction SilentlyContinue
-if ($proc.ExitCode -ne 0) { Stop-Build "EXE 자체 점검 실패 (종료 코드 $($proc.ExitCode))" }
+if ($exitCode -ne 0 -or -not $okText) { Stop-Build "EXE 자체 점검 실패 (종료 코드 $exitCode)" }
 
 Write-Step '완료'
 Write-Ok "EXE: $exe"
