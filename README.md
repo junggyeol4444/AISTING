@@ -4,10 +4,10 @@ AI가 스스로 방송을 켜고, 사람 스트리머처럼 채팅을 읽고 바
 이 브랜치의 실제 프로그램은 `src/aisting_live/` 입니다. 아래쪽의 예전 설명(v105, `src/ai_broadcaster/`)은 이전 버전 기록이며 새 엔진은 그 코드를 쓰지 않습니다.
 
 ## 빠른 시작 (Windows)
-1. 파이썬 3.10 이상 설치 ("Add python.exe to PATH" 체크)
-2. `AISTING_LIVE_설치.bat` 실행 → 필요한 패키지 설치
-3. `AISTING_LIVE_실행.bat` 실행 → 실행 화면 (방송 / 설정 / 내 목소리 학습)
-4. 화면 없이 스케줄대로 계속 돌리려면 `AISTING_LIVE_자동모드.bat` (꺼지면 자동으로 다시 켬)
+1. `AISTING_필요프로그램_자동설치.bat` → 파이썬·Ollama(+AI 모델)·OBS·가상 오디오 케이블·GPT-SoVITS(선택)를 하나씩 물어보고 설치
+2. `AISTING_LIVE_실행.bat` → 실행 화면 (방송 / 설정 / 내 목소리 학습)
+3. EXE가 필요하면 `AISTING_EXE_빌드.bat` → `dist\AISTING_LIVE\AISTING_LIVE.exe`
+4. 화면 없이 스케줄대로 계속 돌리려면 `AISTING_LIVE_자동모드.bat` (EXE는 `dist\AISTING_LIVE\AISTING_LIVE_자동모드.bat`)
 
 자세한 사용법, 지금까지 확인한 것과 못 한 것: **[AISTING_LIVE_사용법.txt](AISTING_LIVE_사용법.txt)**
 기획: [docs/ORIGINAL_PLAN.txt](docs/ORIGINAL_PLAN.txt)
@@ -22,6 +22,7 @@ AI가 스스로 방송을 켜고, 사람 스트리머처럼 채팅을 읽고 바
 | 방송 진행 (워밍업 → 본방송 → 마무리 예고 → 끝, OBS, 스케줄, 공지, 기억) | `src/aisting_live/engine.py` |
 | 실행 화면 | `src/aisting_live/gui.py` |
 | 자동 테스트 | `tests_live/` (`python -m unittest discover -s tests_live`) |
+| 설치·EXE 빌드 스크립트 | `installer/`, `aisting_live.spec`, `scripts/aisting_live_app.py` |
 
 ---
 

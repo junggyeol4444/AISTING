@@ -17,30 +17,40 @@ from urllib.request import urlopen
 
 from ..config import VoiceConfig
 
+# 주의: 창 없이(CREATE_NO_WINDOW) 띄우므로 콘솔이 없다. [Console]::OutputEncoding 같은 콘솔 설정을 하면
+# 오류로 멈춘다(실제 Windows 에서 확인). 그래서 주고받는 글은 전부 base64(영문자)로만 보낸다.
 _PS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Speech
-$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$want = ''
-if ($args[0] -ne '-') { $want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0])) }
-if ($want) { $s.SelectVoice($want) }
-else {
-  $ko = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'ko-KR' } | Select-Object -First 1
-  if ($ko) { $s.SelectVoice($ko.VoiceInfo.Name) }
+function Send([string]$kind, [string]$text) {
+  $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
+  [Console]::Out.WriteLine($kind + ' ' + $b); [Console]::Out.Flush()
 }
-$s.Rate = [int]$args[1]
-[Console]::Out.WriteLine('READY ' + $s.Voice.Name); [Console]::Out.Flush()
+try {
+  Add-Type -AssemblyName System.Speech
+  $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+  $want = ''
+  if ($args[0] -ne '-') { $want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0])) }
+  if ($want) { $s.SelectVoice($want) }
+  else {
+    $ko = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'ko-KR' } | Select-Object -First 1
+    if ($ko) { $s.SelectVoice($ko.VoiceInfo.Name) }
+  }
+  $s.Rate = [int]$args[1]
+} catch { Send 'FAIL' $_.Exception.Message; exit 1 }
+Send 'READY' $s.Voice.Name
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($line -eq $null -or $line -eq 'QUIT') { break }
-  $parts = $line.Split('|')
-  $path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[0]))
-  $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[1]))
   try {
+    $parts = $line.Split('|')
+    $path = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[0]))
+    $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[1]))
     $s.SetOutputToWaveFile($path); $s.Speak($text); $s.SetOutputToNull()
-    [Console]::Out.WriteLine('OK'); [Console]::Out.Flush()
-  } catch { [Console]::Out.WriteLine('ERR ' + $_.Exception.Message); [Console]::Out.Flush() }
+    Send 'OK' ''
+  } catch {
+    try { $s.SetOutputToNull() } catch {}
+    Send 'ERR' $_.Exception.Message
+  }
 }
 """
 
@@ -70,21 +80,43 @@ class WindowsTTS(TTS):
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
              _b64(voice) if voice else "-", str(int(rate))],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, encoding="utf-8", creationflags=flags)
-        first = self._proc.stdout.readline().strip()
-        if not first.startswith("READY"):
-            err = self._proc.stderr.read()[-500:] if self._proc.poll() is not None else ""
-            raise RuntimeError("Windows 음성 시작 실패: " + (first or err))
-        self.voice_name = first[6:]
+            text=True, encoding="utf-8", errors="replace", creationflags=flags)
+        kind, text = self._read_msg()
+        if kind != "READY":
+            detail = text
+            if not detail:   # 스크립트가 아예 못 돌았으면 PowerShell 이 남긴 오류를 기다렸다 읽는다
+                try:
+                    self._proc.wait(timeout=5)
+                    detail = (self._proc.stderr.read() or "").strip()[-500:]
+                except Exception:
+                    detail = ""
+            self._kill()
+            raise RuntimeError("Windows 음성 시작 실패: " + (detail or kind or "알 수 없는 오류"))
+        self.voice_name = text
+
+    def _read_msg(self) -> tuple[str, str]:
+        line = (self._proc.stdout.readline() or "").strip()
+        kind, _, payload = line.partition(" ")
+        try:
+            text = base64.b64decode(payload).decode("utf-8", "replace") if payload else ""
+        except Exception:
+            text = payload
+        return kind, text
+
+    def _kill(self) -> None:
+        try:
+            self._proc.kill()
+        except Exception:
+            pass
 
     def synthesize(self, text: str) -> bytes:
         path = self._dir / f"{uuid.uuid4().hex}.wav"
         with self._lock:
             self._proc.stdin.write(f"{_b64(str(path))}|{_b64(text)}\n")
             self._proc.stdin.flush()
-            result = self._proc.stdout.readline().strip()
-        if result != "OK":
-            raise RuntimeError("Windows 음성 변환 실패: " + result)
+            kind, text = self._read_msg()
+        if kind != "OK":
+            raise RuntimeError("Windows 음성 변환 실패: " + (text or kind or "응답 없음"))
         try:
             return path.read_bytes()
         finally:
@@ -96,7 +128,7 @@ class WindowsTTS(TTS):
             self._proc.stdin.flush()
             self._proc.wait(timeout=3)
         except Exception:
-            self._proc.kill()
+            self._kill()
 
 
 class GptSovitsTTS(TTS):
