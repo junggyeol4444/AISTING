@@ -2,7 +2,8 @@ name: live-engine Windows check
 
 # 새 방송 엔진(live-engine 브랜치)을 실제 Windows 에서 확인한다.
 # 무거운 설치(Ollama·OBS·GPT-SoVITS 내려받기, 드라이버 설치)는 하지 않고,
-# 스크립트 문법, 테스트, Windows 음성 연결, 설치 스크립트 상태 확인, EXE 빌드 bat 전체만 돌린다.
+# 스크립트 문법, 테스트, Windows 음성 연결, 설치 스크립트 상태 확인, EXE 빌드 bat 전체,
+# 설치 bat 의 패키지 설치 부분(무거운 설치 질문에는 전부 N), 실행 bat 자체 점검만 돌린다.
 on:
   push:
     branches: [live-engine]
@@ -91,3 +92,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           if (-not (Test-Path dist\AISTING_LIVE\AISTING_LIVE.exe)) { Write-Host 'exe missing'; exit 1 }
           Get-ChildItem dist\AISTING_LIVE | Format-Table Name, Length
+
+      # 질문(Ollama·OBS·가상 케이블 등)에는 전부 N 으로 답해서 무거운 설치는 하지 않고,
+      # 항상 하는 '실행용 파이썬 패키지(.venv-live)' 부분만 실제로 돌린다.
+      # N 을 질문 수보다 넉넉히 보낸다(빈 줄은 기본값=예 라서 설치가 시작될 수 있음).
+      - name: Installer bat (answer N, packages only)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $bat = (Get-ChildItem -Filter 'AISTING_*.bat' | Where-Object { (Get-Content $_.FullName -Raw) -match 'install_requirements\.ps1' }).Name
+          Write-Host "run $bat (answer N to every question)"
+          cmd /c "(echo n& echo n& echo n& echo n& echo n& echo n)| $bat -NoGptSovits"
+          $rc = $LASTEXITCODE
+          Write-Host "installer exit code $rc"
+          if (-not (Test-Path .venv-live\Scripts\python.exe)) { Write-Host '.venv-live missing'; exit 1 }
+          .venv-live\Scripts\python.exe -c "import websocket, obsws_python, sounddevice, numpy, tkinter; print('venv packages ok')"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($rc -ne 0) { exit 1 }
+
+      - name: Run bat (--selftest from source)
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $bat = (Get-ChildItem -Filter 'AISTING_*.bat' | Where-Object { (Get-Content $_.FullName -Raw) -match 'aisting_live %\*' }).Name
+          Write-Host "run $bat --selftest"
+          Remove-Item aisting_selftest.txt -ErrorAction SilentlyContinue
+          cmd /c "echo.| $bat --selftest"
+          python -c "import sys; t = open('aisting_selftest.txt', encoding='utf-8').read(); print(t); sys.exit(0 if '\uacb0\uacfc: \ubb38\uc81c \uc5c6\uc74c' in t else 1)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }

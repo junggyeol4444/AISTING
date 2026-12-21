@@ -100,5 +100,8 @@ def run(result_path: str = "aisting_selftest.txt") -> int:
             f.write(text)
     except Exception:
         pass
-    print(text)
+    try:
+        print(text)
+    except Exception:   # 출력 창의 글자 인코딩이 한글을 못 쓰는 경우 등. 결과는 위 파일에 있음
+        pass
     return 0 if failed == 0 else 1
