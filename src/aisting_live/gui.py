@@ -415,5 +415,8 @@ class App(tk.Tk):
         self.destroy()
 
 
-def main(config_path: str | None = None) -> None:
-    App(Path(config_path) if config_path else config_mod.DEFAULT_PATH).mainloop()
+def main(config_path: str | None = None, auto: bool = False) -> None:
+    app = App(Path(config_path) if config_path else config_mod.DEFAULT_PATH)
+    if auto:   # --auto-gui: 확인 창 없이 바로 스케줄 자동 모드 (자동모드 실행 파일용)
+        app.after(1000, lambda: app._launch("run_forever"))
+    app.mainloop()

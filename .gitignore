@@ -10,3 +10,10 @@ data/
 .venv-live/
 aisting_live_config.json
 aisting_live_data/
+
+# EXE 빌드·설치 스크립트가 만드는 것 (올리지 않음)
+.venv-build/
+/build/
+/dist/
+aisting_install_log.txt
+aisting_selftest.txt

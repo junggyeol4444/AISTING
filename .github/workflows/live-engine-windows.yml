@@ -1,0 +1,92 @@
+name: live-engine Windows check
+
+# 새 방송 엔진(live-engine 브랜치)을 실제 Windows 에서 확인한다.
+# 무거운 설치(Ollama·OBS·GPT-SoVITS 내려받기, 드라이버 설치)는 하지 않고,
+# 스크립트 문법, 테스트, Windows 음성 연결, 설치 스크립트 상태 확인, EXE 빌드 bat 전체만 돌린다.
+on:
+  push:
+    branches: [live-engine]
+    paths:
+      - 'src/aisting_live/**'
+      - 'installer/**'
+      - 'scripts/aisting_live_app.py'
+      - 'aisting_live.spec'
+      - 'requirements-live.txt'
+      - 'tests_live/**'
+      - 'AISTING_*.bat'
+      - '.github/workflows/live-engine-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-engine-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: PowerShell 5.1 syntax check
+        shell: powershell
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem installer\*.ps1) {
+            $errs = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errs)
+            foreach ($e in $errs) { Write-Host "$($f.Name):$($e.Extent.StartLineNumber): $($e.Message)"; $bad++ }
+          }
+          if ($bad) { exit 1 }
+          Write-Host 'ps1 syntax ok'
+
+      - name: Unit tests (tests_live)
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements-live.txt
+          python -m unittest discover -s tests_live -v
+
+      - name: Windows voice (SAPI via PowerShell)
+        shell: pwsh
+        env:
+          PYTHONPATH: src
+        run: |
+          python -c "from aisting_live.voice.tts import WindowsTTS; t = WindowsTTS(); w = t.synthesize('안녕하세요. 테스트입니다.'); t.close(); assert w[:4] == b'RIFF', w[:40]; print('voice', t.voice_name, 'bytes', len(w))"
+
+      - name: Installer bat (-CheckOnly)
+        shell: pwsh
+        run: |
+          $bat = (Get-ChildItem -Filter 'AISTING_*.bat' | Where-Object { (Get-Content $_.FullName -Raw) -match 'install_requirements\.ps1' }).Name
+          Write-Host "run $bat"
+          cmd /c "echo.| $bat -CheckOnly"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Installer config writer
+        shell: powershell
+        run: |
+          . .\installer\aisting_common.ps1
+          $py = Get-PythonExe
+          if (-not $py) { throw 'python not found' }
+          Write-Host "python: $py"
+          $ok = Set-AistingConfig (Get-Location).Path $py @{ 'voice.output_device' = 'CABLE Input'; 'voice.gptsovits_dir' = 'C:\AISTING\GPT-SoVITS-v2pro-20250604' }
+          if (-not $ok) { throw 'Set-AistingConfig failed' }
+          & $py -c "import json; d = json.load(open('aisting_live_config.json', encoding='utf-8')); assert d['voice']['output_device'] == 'CABLE Input'; assert d['voice']['gptsovits_dir'].endswith('v2pro-20250604'); print('config ok')"
+          if ($LASTEXITCODE -ne 0) { throw 'config check failed' }
+          Remove-Item aisting_live_config.json
+
+      - name: EXE build bat (full)
+        shell: pwsh
+        run: |
+          $bat = (Get-ChildItem -Filter 'AISTING_*.bat' | Where-Object { (Get-Content $_.FullName -Raw) -match 'build_exe\.ps1' }).Name
+          Write-Host "run $bat"
+          cmd /c "echo.| $bat -Yes"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path dist\AISTING_LIVE\AISTING_LIVE.exe)) { Write-Host 'exe missing'; exit 1 }
+          Get-ChildItem dist\AISTING_LIVE | Format-Table Name, Length

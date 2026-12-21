@@ -148,7 +148,7 @@ def load(path: Path | str = DEFAULT_PATH) -> AppConfig:
         cfg = AppConfig()
         save(cfg, path)
         return cfg
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:   # 메모장 등이 붙이는 BOM도 읽음
         return _fill(AppConfig, json.load(f))
 
 

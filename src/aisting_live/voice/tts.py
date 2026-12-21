@@ -118,7 +118,7 @@ class GptSovitsTTS(TTS):
         data = self._get("/tts", text=text, text_lang="ko",
                          ref_audio_path=self.cfg.gptsovits_ref_audio,
                          prompt_text=self.cfg.gptsovits_ref_text, prompt_lang="ko",
-                         text_split_method="cut5", media_type="wav", streaming_mode="false")
+                         text_split_method="cut5", media_type="wav")
         if not data.startswith(b"RIFF"):
             raise RuntimeError("GPT-SoVITS 응답이 wav가 아님: " + data[:200].decode("utf-8", "replace"))
         return data
