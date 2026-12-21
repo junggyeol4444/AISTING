@@ -29,13 +29,13 @@ try {
   Add-Type -AssemblyName System.Speech
   $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
   $want = ''
-  if ($args[0] -ne '-') { $want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0])) }
+  if ($args[0] -ne '_') { $want = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0])) }
   if ($want) { $s.SelectVoice($want) }
   else {
     $ko = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'ko-KR' } | Select-Object -First 1
     if ($ko) { $s.SelectVoice($ko.VoiceInfo.Name) }
   }
-  $s.Rate = [int]$args[1]
+  $s.Rate = [int]($args[1].Substring(1))
 } catch { Send 'FAIL' $_.Exception.Message; exit 1 }
 Send 'READY' $s.Voice.Name
 while ($true) {
@@ -78,7 +78,9 @@ class WindowsTTS(TTS):
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self._proc = subprocess.Popen(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script),
-             _b64(voice) if voice else "-", str(int(rate))],
+             # '-'로 시작하는 값은 PowerShell 이 매개변수 이름으로 읽으므로(실제 Windows 에서 확인)
+             # 빈 음성 이름은 '_', 말 빠르기는 'r' 을 붙여서 넘긴다 (예: r-2)
+             _b64(voice) if voice else "_", f"r{int(rate)}"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", creationflags=flags)
         kind, text = self._read_msg()

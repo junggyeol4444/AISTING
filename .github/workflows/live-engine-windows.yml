@@ -59,6 +59,7 @@ jobs:
           PYTHONPATH: src
         run: |
           python -c "from aisting_live.voice.tts import WindowsTTS; t = WindowsTTS(); w = t.synthesize('안녕하세요. 테스트입니다.'); t.close(); assert w[:4] == b'RIFF', w[:40]; print('voice', t.voice_name, 'bytes', len(w))"
+          python -c "from aisting_live.voice.tts import WindowsTTS; t = WindowsTTS(rate=-2); w = t.synthesize('slow test'); t.close(); assert w[:4] == b'RIFF'; print('rate -2 ok', len(w))"
 
       - name: Installer bat (-CheckOnly)
         shell: pwsh
